@@ -545,7 +545,6 @@ Each file is a JSON object with `kind`, `description` and `vectors`.
   methods told.
 - `decisions.json`: a valid `surface`, the `rules`, a `request`, what the `stages` answer, the `calls` in order, and
   the `verdict`. A stage that is left out must not be asked.
-
 - `replays.json`: a list of `acts` on replay records, each `at` a number of milliseconds, with its `answer`. Numbers
   name attempts, and an attempt that was not told to run holds nothing. A digest is that of its `call`, with no
   arguments. An act is on the scope `ann` and the key `k-1` where it says no other. Times are in milliseconds.
