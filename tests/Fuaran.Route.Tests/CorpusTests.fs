@@ -74,4 +74,24 @@ let tests =
                     Expect.equal verdict vector.Verdict "the verdict"
                     Expect.equal (List.map nameOf calls) vector.Calls "the stages asked, in order")
         ]
+        testList "replays" [
+            for vector in Corpus.replays.Value ->
+                testCase vector.Name (fun () ->
+                    let acts, expected = List.unzip vector.Acts
+                    Expect.equal (ReplayActs.overRecords ReplayActs.shipped acts) expected "the transition"
+                    Expect.equal (ReplayActs.overStore (ReplayMemory().Store) acts) expected "the memory store")
+        ]
+        testList "replay digests" [
+            for vector in Corpus.replayDigests.Value ->
+                testCase (sprintf "%A with %d byte(s)" vector.Called vector.Arguments.Length) (fun () ->
+                    let digest = ReplayDigest.compute vector.Called vector.Arguments
+                    Expect.equal digest.Text vector.Digest "the digest"
+                    Expect.equal (ReplayDigest.read vector.Digest) (Some digest) "read back from its text")
+        ]
+        testList "replay keys" [
+            for text, isKey in Corpus.replayKeys.Value ->
+                testCase (sprintf "%A" text) (fun () ->
+                    let expected = if isKey then Some text else None
+                    Expect.equal (ReplayKey.read text |> Option.map _.Text) expected "whether it is a key")
+        ]
     ]

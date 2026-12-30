@@ -1,0 +1,16 @@
+{
+  "kind": "routeReplayDigests",
+  "description": "What is called, the bytes of its arguments in hexadecimal, and the digest of the two.",
+  "vectors": [
+    {"called": "", "arguments": "", "digest": "b076c1d2a8cf10a8c666da115caae244ecdf9fe87ab14db755ec9bcdd0415431"},
+    {"called": "orders.place", "arguments": "", "digest": "54d85bf515797129425d0ec18e4a299aabfa03cbb45084762df83db1996ff623"},
+    {"called": "orders.place", "arguments": "7b226964223a377d", "digest": "dccbe6a8672478168cb3c409360cf73da3275440bce8d57e8a26bec4c4f6415a"},
+    {"called": "orders.place", "arguments": "7b226964223a20377d", "digest": "cd7bd1e3616aeb5c3026e01e45a9d03df479fd5de6f716e40c3af2355d618924"},
+    {"called": "orders.cancel", "arguments": "7b226964223a377d", "digest": "b5bd9bb666fc80fa580975fa70ce5ad17044b02e6d45f841d8ad373667214eba"},
+    {"called": "orders.plac", "arguments": "657b226964223a377d", "digest": "9844d77657ba581491288957b748fe2fd9415c19b42e3bf72b3a43e6ac475722"},
+    {"called": "", "arguments": "006f00720064006500720073002e0070006c006100630065", "digest": "58dae3939af704656bee35d4140190655534d68bffac25a3961220fca38cdebf"},
+    {"called": "caf\u00e9.\u20ac", "arguments": "00ff", "digest": "0cbcb0d0c80c188704d36c7e4edb9a52c2df2ee80798be3665f700d3067c2f9d"},
+    {"called": "\ud83d\ude00", "arguments": "00", "digest": "30ba9f2bb231df875778391bf007e55e11471e566f1b26c2e04739f7959e665e"},
+    {"called": "orders.import", "arguments": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b", "digest": "5a9523203c4eff3847823a1c5073081992a1c083369b242dcb423207ef54acb7"}
+  ]
+}

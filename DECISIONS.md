@@ -180,3 +180,58 @@ kept and used twice; nothing here says otherwise. `Unchecked.defaultof` and refl
 
 **Repeated headers are given as they came.** `RequestHead` has a list of lines and no separate field for the host or
 the body's length, so there is one source for each and a second `Host` line cannot be lost on the way in.
+
+## D16: A replay record is changed by pure functions, and a store applies them
+
+A client that lost a reply calls again. The record of the first attempt has three states, absent, in flight and
+stored, and the change each act makes to it is a pure function of the record found: `Replay.onBegin`,
+`Replay.onComplete` and `Replay.onAbandon`. They are the one statement of the rules. A store applies one inside its own
+transaction, or under a lock, and decides nothing. There are three functions and not one over a union of acts, because
+a begin and a complete have different answers, and one type for both would make every caller match answers it cannot
+get.
+
+**The port requires that begin is atomic, and cannot check it.** A store that reads and then writes runs a call twice
+when two attempts come together. A test shows such a store doing it.
+
+**An attempt has an identity, and an act by one that does not hold the record changes nothing.** Without it, an attempt
+that was slow would store its reply over the record of the attempt that replaced it, or clear it. A store makes the
+identity, at random, because a count kept in the record starts again when the record goes.
+
+**A record that has ended is as none, in every rule.** So a store may remove it at any time and no answer tells whether
+it has. The price is that a complete after the end is not held, even where no other attempt has begun: its reply is lost
+to later attempts. The other choice would have made the answer depend on when a store last cleared up. The boundary
+instant belongs to the end, for a deadline too.
+
+**What follows when an attempt is overdue is the caller's choice, and has no default.** The process may have stopped
+after the effect, and nothing in the record says so.
+
+- *Run again*: the record ends at the deadline.
+- *Outcome unknown*, for a time: nobody runs until that time has passed too, and each attempt is told that the outcome
+  is unknown. The first attempt can still settle it.
+- *An unknown outcome ends.* A record that never ended would stay for ever, and a client chooses its keys. The caller
+  sets the time, as it sets the time a reply is kept, and a key protects nothing past either.
+- *The choice is written in the record as the instant it ends*, beside the deadline, so two hosts that choose
+  differently agree about one record. The choice of the attempt that ran is the one that counts.
+
+**Another digest is refused before the state is read**, so another call under a key is never told to wait for the
+first. Over a record that has ended there is no digest to differ from, under either choice.
+
+**The digest covers what is called and the arguments.** A digest of the arguments alone would answer a key used again
+for another method with the reply of the first. Each part has its length before it, so no two calls give the same
+bytes, which is proved. What is called is written as UTF-16 code units, because that is what text is here: every text
+has its bytes, and no two texts have the same. A digest is a type of its own, so arguments cannot be passed as one.
+
+**A caller nobody identified has no scope, and its key is not kept.** Two such callers share no name, so a record under
+a name made up for them could give one the reply of the other. The library makes a scope from a name that is not blank
+and has no scope for anybody else. It cannot tell a name from a made-up one: that is the host's to keep. The cost is
+that a public row does not run an anonymous call once. A host that can tell two such callers apart, by a session it
+gave them, can name them by that.
+
+**A reply is kept as it was given, a failure included.** Abandon is for a handler that had no effect and for nothing
+else.
+
+**Waiting is an answer.** The library reads no clock and starts no timer. There is no function here that runs a handler
+between a begin and a complete: the specification gives the order of a host's acts in words.
+
+**The store in memory has no limit on records that have not ended.** To drop one early would let a call run twice, and
+to refuse a new one is a limit on callers, which a host has other means for.

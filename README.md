@@ -99,6 +99,40 @@ step makes one, so a handler cannot be called for a request that nobody decided.
 
 A captured value is the path's own text and is not decoded. The specification says what it may still hold.
 
+## A call sent again
+
+A client that lost a reply sends its call again, with the key it gave the call the first time. The application keeps a
+record under the caller and the key, and the handler runs once.
+
+```fsharp
+// A key only counts for a caller somebody identified: `ReplayScope.ofCaller` and `ReplayKey.read` answer options.
+let id = { Scope = scope; Key = key }
+
+let call = {
+    Digest = ReplayDigest.compute "orders.place" canonicalArguments
+    WhileInFlight = ReplayInFlight.Refuse                        // or be told to wait, and begin again later
+    AttemptTime = TimeSpan.FromMinutes 1.                        // more than the handler can take
+    WhenOverdue = ReplayOverdue.OutcomeUnknown(TimeSpan.FromDays 1.)   // or RunAgain
+}
+
+async {
+    match! store.Begin id call DateTimeOffset.UtcNow with
+    | ReplayOutcome.Run attempt ->
+        let! reply = placeOrder.Invoke admission
+        let! _ = store.Complete id attempt reply (TimeSpan.FromDays 1.) DateTimeOffset.UtcNow
+        return Ok reply
+    | ReplayOutcome.Reply reply -> return Ok reply               // what the first attempt answered
+    | other -> return Error other                                // in flight, unknown, or the key of another call
+}
+```
+
+`store` is a `ReplayStore`, three functions an application writes over its database by applying `Replay.onBegin`,
+`Replay.onComplete` and `Replay.onAbandon` inside a transaction. `ReplayMemory` is one for tests and for a single
+process.
+
+**A process can stop after the effect and before the reply is kept.** Nothing can then say what happened, and
+`WhenOverdue` is the application's choice of what to risk: the effect twice, or a call that stays unanswered.
+
 ## What is proved
 
 In a valid table at most one row matches a request, and any order of the rows gives the same answers. The overlap check
@@ -109,12 +143,17 @@ Of the decision it is proved that a request is served only where every stage tha
 stage widens the scope another narrowed; that a refusal by the first step asks no stage anything; and that every
 request gets an answer. What the application's own functions answer is assumed to be right.
 
+Of the replay record it is proved that, between two runs of one key, the first attempt abandoned or what it left has
+ended; that another call under the key is refused; that an attempt that was overtaken changes nothing; and that a
+reply given again is the one its run completed with. That a store's begin is atomic is assumed.
+
 [`proofs.json`](proofs.json) says what is proved, what is tested and what is assumed.
 
 ## This version
 
-Which row answers a request, and whether it may be served. There is no adapter to a web server here yet: an application
-builds the `RequestHead` from its server's request, gives the target as it was received, and writes the response.
+Which row answers a request, whether it may be served, and whether a call sent again runs. There is no adapter to a web
+server here yet, and no replay store that outlives a process: an application builds the `RequestHead` from its server's
+request, gives the target as it was received, and writes the response.
 
 - [`spec/SPECIFICATION.md`](spec/SPECIFICATION.md): the rules, for a host in any language; `corpus/` holds its vectors.
 - [`DECISIONS.md`](DECISIONS.md): why the rules are these.

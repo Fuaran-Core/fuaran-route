@@ -19,6 +19,8 @@
     <Compile Include="Surface.fs" />
     <Compile Include="Head.fs" />
     <Compile Include="Decision.fs" />
+    <Compile Include="Replay.fs" />
+    <Compile Include="ReplayStore.fs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="FSharp.Core" />

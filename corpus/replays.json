@@ -1,0 +1,168 @@
+{
+  "kind": "routeReplays",
+  "description": "Acts on replay records, in order, and what each is answered. Times are in milliseconds.",
+  "vectors": [
+    {"name": "a call runs once, and its reply is given again until the reply ends", "acts": [
+      {"at": 0, "begin": {"attempt": 1, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 1}},
+      {"at": 10, "complete": {"attempt": 1, "reply": "first", "keepFor": 1000}, "answer": "held"},
+      {"at": 11, "begin": {"attempt": 2, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"reply": "first"}},
+      {"at": 1009, "begin": {"attempt": 3, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"reply": "first"}},
+      {"at": 1010, "begin": {"attempt": 4, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 4}}
+    ]},
+    {"name": "a second attempt waits or is refused while the first is in flight, as it asks", "acts": [
+      {"at": 0, "begin": {"attempt": 1, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 1}},
+      {"at": 0, "begin": {"attempt": 2, "call": "a", "whileInFlight": "wait", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": "wait"},
+      {"at": 1, "begin": {"attempt": 3, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": "inFlight"},
+      {"at": 99, "begin": {"attempt": 4, "call": "a", "whileInFlight": "wait", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": "wait"},
+      {"at": 99, "complete": {"attempt": 1, "reply": "first", "keepFor": 1000}, "answer": "held"},
+      {"at": 99, "begin": {"attempt": 5, "call": "a", "whileInFlight": "wait", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"reply": "first"}}
+    ]},
+    {"name": "an attempt that was not told to run holds nothing", "acts": [
+      {"at": 0, "begin": {"attempt": 1, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 1}},
+      {"at": 1, "begin": {"attempt": 2, "call": "a", "whileInFlight": "wait", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": "wait"},
+      {"at": 2, "complete": {"attempt": 2, "reply": "second", "keepFor": 1000}, "answer": "notHeld"},
+      {"at": 3, "abandon": {"attempt": 2}, "answer": "notHeld"},
+      {"at": 4, "complete": {"attempt": 1, "reply": "first", "keepFor": 1000}, "answer": "held"},
+      {"at": 5, "begin": {"attempt": 3, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"reply": "first"}}
+    ]},
+    {"name": "another call under the key is refused in flight and stored, and never waits", "acts": [
+      {"at": 0, "begin": {"attempt": 1, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 1}},
+      {"at": 1, "begin": {"attempt": 2, "call": "b", "whileInFlight": "wait", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": "otherCall"},
+      {"at": 2, "begin": {"attempt": 3, "call": "b", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": "otherCall"},
+      {"at": 3, "complete": {"attempt": 1, "reply": "first", "keepFor": 1000}, "answer": "held"},
+      {"at": 4, "begin": {"attempt": 4, "call": "b", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": "otherCall"},
+      {"at": 5, "begin": {"attempt": 5, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"reply": "first"}}
+    ]},
+    {"name": "another call under the key is refused while an outcome is unknown, and runs once the record has ended", "acts": [
+      {"at": 0, "begin": {"attempt": 1, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": {"outcomeUnknownFor": 50}}, "answer": {"run": 1}},
+      {"at": 100, "begin": {"attempt": 2, "call": "b", "whileInFlight": "wait", "attemptTime": 100, "whenOverdue": {"outcomeUnknownFor": 50}}, "answer": "otherCall"},
+      {"at": 149, "begin": {"attempt": 3, "call": "b", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": {"outcomeUnknownFor": 50}}, "answer": "otherCall"},
+      {"at": 150, "begin": {"attempt": 4, "call": "b", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": {"outcomeUnknownFor": 50}}, "answer": {"run": 4}},
+      {"at": 151, "begin": {"attempt": 5, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": {"outcomeUnknownFor": 50}}, "answer": "otherCall"}
+    ]},
+    {"name": "another call under the key runs once the reply has ended", "acts": [
+      {"at": 0, "begin": {"attempt": 1, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 1}},
+      {"at": 10, "complete": {"attempt": 1, "reply": "first", "keepFor": 20}, "answer": "held"},
+      {"at": 29, "begin": {"attempt": 2, "call": "b", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": "otherCall"},
+      {"at": 30, "begin": {"attempt": 3, "call": "b", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 3}},
+      {"at": 31, "begin": {"attempt": 4, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": "otherCall"}
+    ]},
+    {"name": "at the deadline the next attempt runs, where that was chosen", "acts": [
+      {"at": 0, "begin": {"attempt": 1, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 1}},
+      {"at": 99, "begin": {"attempt": 2, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": "inFlight"},
+      {"at": 100, "begin": {"attempt": 3, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 3}},
+      {"at": 101, "begin": {"attempt": 4, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": "inFlight"}
+    ]},
+    {"name": "at the deadline another call under the key runs too, where that was chosen", "acts": [
+      {"at": 0, "begin": {"attempt": 1, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 1}},
+      {"at": 99, "begin": {"attempt": 2, "call": "b", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": "otherCall"},
+      {"at": 100, "begin": {"attempt": 3, "call": "b", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 3}},
+      {"at": 101, "begin": {"attempt": 4, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": "otherCall"}
+    ]},
+    {"name": "a late complete does not store its reply over the record of a later attempt", "acts": [
+      {"at": 0, "begin": {"attempt": 1, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 1}},
+      {"at": 100, "begin": {"attempt": 2, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 2}},
+      {"at": 110, "complete": {"attempt": 1, "reply": "first", "keepFor": 1000}, "answer": "notHeld"},
+      {"at": 111, "begin": {"attempt": 3, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": "inFlight"},
+      {"at": 120, "complete": {"attempt": 2, "reply": "second", "keepFor": 1000}, "answer": "held"},
+      {"at": 121, "complete": {"attempt": 1, "reply": "first", "keepFor": 1000}, "answer": "notHeld"},
+      {"at": 122, "begin": {"attempt": 4, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"reply": "second"}}
+    ]},
+    {"name": "a late abandon does not clear the record of a later attempt", "acts": [
+      {"at": 0, "begin": {"attempt": 1, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 1}},
+      {"at": 100, "begin": {"attempt": 2, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 2}},
+      {"at": 110, "abandon": {"attempt": 1}, "answer": "notHeld"},
+      {"at": 111, "begin": {"attempt": 3, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": "inFlight"},
+      {"at": 120, "complete": {"attempt": 2, "reply": "second", "keepFor": 1000}, "answer": "held"}
+    ]},
+    {"name": "a complete after the end is not held, though no other attempt has begun", "acts": [
+      {"at": 0, "begin": {"attempt": 1, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 1}},
+      {"at": 100, "complete": {"attempt": 1, "reply": "first", "keepFor": 1000}, "answer": "notHeld"},
+      {"at": 101, "begin": {"attempt": 2, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 2}}
+    ]},
+    {"name": "an abandon after the end is not held", "acts": [
+      {"at": 0, "begin": {"attempt": 1, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 1}},
+      {"at": 100, "abandon": {"attempt": 1}, "answer": "notHeld"},
+      {"at": 100, "begin": {"attempt": 2, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 2}}
+    ]},
+    {"name": "from the deadline the outcome is unknown, where that was chosen, and the first attempt can still settle it", "acts": [
+      {"at": 0, "begin": {"attempt": 1, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": {"outcomeUnknownFor": 50}}, "answer": {"run": 1}},
+      {"at": 99, "begin": {"attempt": 2, "call": "a", "whileInFlight": "wait", "attemptTime": 100, "whenOverdue": {"outcomeUnknownFor": 50}}, "answer": "wait"},
+      {"at": 100, "begin": {"attempt": 3, "call": "a", "whileInFlight": "wait", "attemptTime": 100, "whenOverdue": {"outcomeUnknownFor": 50}}, "answer": "outcomeUnknown"},
+      {"at": 149, "complete": {"attempt": 1, "reply": "first", "keepFor": 1000}, "answer": "held"},
+      {"at": 150, "begin": {"attempt": 4, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": {"outcomeUnknownFor": 50}}, "answer": {"reply": "first"}}
+    ]},
+    {"name": "an attempt whose outcome is unknown can still abandon, and the next runs", "acts": [
+      {"at": 0, "begin": {"attempt": 1, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": {"outcomeUnknownFor": 50}}, "answer": {"run": 1}},
+      {"at": 120, "begin": {"attempt": 2, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": {"outcomeUnknownFor": 50}}, "answer": "outcomeUnknown"},
+      {"at": 130, "abandon": {"attempt": 1}, "answer": "held"},
+      {"at": 130, "begin": {"attempt": 3, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": {"outcomeUnknownFor": 50}}, "answer": {"run": 3}}
+    ]},
+    {"name": "an unknown outcome ends, and then the key is as new", "acts": [
+      {"at": 0, "begin": {"attempt": 1, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": {"outcomeUnknownFor": 50}}, "answer": {"run": 1}},
+      {"at": 149, "begin": {"attempt": 2, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": {"outcomeUnknownFor": 50}}, "answer": "outcomeUnknown"},
+      {"at": 150, "begin": {"attempt": 3, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": {"outcomeUnknownFor": 50}}, "answer": {"run": 3}},
+      {"at": 151, "complete": {"attempt": 1, "reply": "first", "keepFor": 1000}, "answer": "notHeld"},
+      {"at": 152, "complete": {"attempt": 3, "reply": "third", "keepFor": 1000}, "answer": "held"},
+      {"at": 153, "begin": {"attempt": 4, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": {"outcomeUnknownFor": 50}}, "answer": {"reply": "third"}}
+    ]},
+    {"name": "the choice made by the attempt that runs is the one that holds", "acts": [
+      {"at": 0, "begin": {"attempt": 1, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": {"outcomeUnknownFor": 50}}, "answer": {"run": 1}},
+      {"at": 100, "begin": {"attempt": 2, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": "outcomeUnknown"},
+      {"at": 150, "begin": {"attempt": 3, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 3}},
+      {"at": 250, "begin": {"attempt": 4, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": {"outcomeUnknownFor": 50}}, "answer": {"run": 4}}
+    ]},
+    {"name": "an attempt that abandons lets the next one run at once, under any call", "acts": [
+      {"at": 0, "begin": {"attempt": 1, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 1}},
+      {"at": 10, "abandon": {"attempt": 1}, "answer": "held"},
+      {"at": 10, "begin": {"attempt": 2, "call": "b", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 2}},
+      {"at": 11, "complete": {"attempt": 1, "reply": "first", "keepFor": 1000}, "answer": "notHeld"},
+      {"at": 12, "abandon": {"attempt": 1}, "answer": "notHeld"},
+      {"at": 13, "complete": {"attempt": 2, "reply": "second", "keepFor": 1000}, "answer": "held"},
+      {"at": 14, "begin": {"attempt": 3, "call": "b", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"reply": "second"}}
+    ]},
+    {"name": "the first reply stands: a complete or an abandon after it is not held", "acts": [
+      {"at": 0, "begin": {"attempt": 1, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 1}},
+      {"at": 10, "complete": {"attempt": 1, "reply": "first", "keepFor": 1000}, "answer": "held"},
+      {"at": 11, "complete": {"attempt": 1, "reply": "again", "keepFor": 1000}, "answer": "notHeld"},
+      {"at": 12, "abandon": {"attempt": 1}, "answer": "notHeld"},
+      {"at": 13, "begin": {"attempt": 2, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"reply": "first"}}
+    ]},
+    {"name": "a record that is kept for no time protects nothing", "acts": [
+      {"at": 0, "begin": {"attempt": 1, "call": "a", "whileInFlight": "refuse", "attemptTime": 0, "whenOverdue": "runAgain"}, "answer": {"run": 1}},
+      {"at": 0, "begin": {"attempt": 2, "call": "a", "whileInFlight": "refuse", "attemptTime": -5, "whenOverdue": "runAgain"}, "answer": {"run": 2}},
+      {"at": 0, "begin": {"attempt": 3, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 3}},
+      {"at": 0, "complete": {"attempt": 3, "reply": "third", "keepFor": 0}, "answer": "held"},
+      {"at": 0, "begin": {"attempt": 4, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 4}}
+    ]},
+    {"name": "a time below nothing is no time, for an unknown outcome too", "acts": [
+      {"at": 0, "begin": {"attempt": 1, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": {"outcomeUnknownFor": -50}}, "answer": {"run": 1}},
+      {"at": 99, "begin": {"attempt": 2, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": "inFlight"},
+      {"at": 100, "begin": {"attempt": 3, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 3}}
+    ]},
+    {"name": "with nothing kept, there is nothing to hold", "acts": [
+      {"at": 0, "complete": {"attempt": 1, "reply": "first", "keepFor": 1000}, "answer": "notHeld"},
+      {"at": 0, "abandon": {"attempt": 1}, "answer": "notHeld"},
+      {"at": 0, "begin": {"attempt": 2, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 2}}
+    ]},
+    {"name": "two callers with one key are not each other", "acts": [
+      {"at": 0, "begin": {"attempt": 1, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 1}},
+      {"at": 1, "scope": "bob", "begin": {"attempt": 2, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 2}},
+      {"at": 2, "complete": {"attempt": 1, "reply": "ann's", "keepFor": 1000}, "answer": "held"},
+      {"at": 3, "scope": "bob", "complete": {"attempt": 2, "reply": "bob's", "keepFor": 1000}, "answer": "held"},
+      {"at": 4, "begin": {"attempt": 3, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"reply": "ann's"}},
+      {"at": 5, "scope": "bob", "begin": {"attempt": 4, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"reply": "bob's"}},
+      {"at": 6, "scope": "Ann", "begin": {"attempt": 5, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 5}}
+    ]},
+    {"name": "a scope and a key are two fields, and their text is not joined", "acts": [
+      {"at": 0, "scope": "ab", "key": "c", "begin": {"attempt": 1, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 1}},
+      {"at": 1, "scope": "a", "key": "bc", "begin": {"attempt": 2, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 2}},
+      {"at": 2, "scope": "ab", "key": "c", "complete": {"attempt": 1, "reply": "first", "keepFor": 1000}, "answer": "held"},
+      {"at": 3, "scope": "a", "key": "bc", "begin": {"attempt": 3, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": "inFlight"}
+    ]},
+    {"name": "a key compares exactly", "acts": [
+      {"at": 0, "key": "k-1", "begin": {"attempt": 1, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 1}},
+      {"at": 1, "key": "K-1", "begin": {"attempt": 2, "call": "a", "whileInFlight": "refuse", "attemptTime": 100, "whenOverdue": "runAgain"}, "answer": {"run": 2}}
+    ]}
+  ]
+}

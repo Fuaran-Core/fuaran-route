@@ -4,7 +4,7 @@ What a route table is, when it is valid, which row answers a request, and whethe
 that a host in any language can implement it. `corpus/` holds the vectors an implementation is checked against.
 
 Sections 1 to 7 are the table and its answer. Sections 8 to 10 are the **decision**: a request is served, waits for
-approval, or is refused.
+approval, or is refused. Section 11 is the **replay record**, with which a call that is sent again runs once.
 
 ## 1. Text
 
@@ -402,7 +402,137 @@ What is told follows from the reason and the row's exposure, and from nothing el
 - the methods told with `methodNotAllowed` are those under which a row that is not of a development build answers the
   path, the fallback's `GET` among them. Where there is none, `notFound` is told.
 
-## 11. The corpus
+## 11. The replay record
+
+A client that lost a reply sends its call again. A **replay record** is what a host keeps of the call, so that the
+handler does not run a second time and the client is given the first reply. A host keeps records for the calls it
+chooses, or for none.
+
+### 11.1 The key, the scope and the digest
+
+A client gives a call a **key**, and sends the same key with every attempt of that call and of no other. A key is 1 to
+256 characters, each an ASCII letter, a digit, `-`, `.`, `_` or `~`. Any other text is **no key**: it is not trimmed,
+cut or folded into one.
+
+A record is kept under a **scope** and a key. The scope is a text that names the caller. A text that holds no character
+above U+0020 is no scope. Scope and key are two fields and each compares exactly; a host never joins them into one
+text, because two pairs can join into the same one.
+
+- **Two callers never have one scope.** If they had, one could be answered with the other's reply. A host that makes a
+  scope from parts, such as a tenant and a user, writes them so that no two callers get the same text.
+- **A caller nobody identified has no scope**, so no record is kept for it, and its call is served as one with no key.
+  A host does not give such callers a scope they share.
+
+A record holds a **digest** of the call, by which a key that is used for another call is noticed. It is the SHA-256 of
+the bytes of three parts, one after the other, each with the number of its bytes before it in eight bytes, the high
+one first:
+
+1. the 14 bytes of the ASCII text `route-replay-1`;
+2. **what is called**, a text: two bytes for each of its UTF-16 code units, the high one first;
+3. **the arguments**, as bytes.
+
+A digest is written as 64 characters, each a digit or `a` to `f`, and any other text is no digest. The lengths make the
+parts distinct: `orders.plac` with `e{}` and `orders.place` with `{}` give different bytes.
+
+The caller of this step supplies the arguments in **one canonical spelling**. The same arguments with a space more are
+other bytes, and a retry spelt so is refused as another call. Whatever the handler reads of a request that can change
+what it does is in what is called or in the arguments, the captured values among them.
+
+### 11.2 The states
+
+For a scope and a key there is no record, or one of:
+
+- **in flight**: the digest, the attempt that was told to run, its **deadline**, and the instant the record **ends**;
+- **stored**: the digest, the reply, and the instant the record ends.
+
+An **attempt** is an identity a store gives a begin. No two begins are ever given the same one, a begin of another key
+or after a restart included. A count kept in the record does not do: it starts again when the record goes.
+
+Every act is given the instant it happens at. **A record has ended when that instant is at its end or after it**, and
+is then as no record in every rule below. So a store may remove one that has ended, or leave it, and no answer differs.
+In the same way an attempt is past its deadline at the deadline itself.
+
+An instant that lies a time after another is their sum. A time below zero is taken as zero, and a sum past the last
+instant a host can hold is that instant. A record whose time is zero has ended as soon as it is made, and protects
+nothing.
+
+### 11.3 Begin
+
+Begin is given the digest, a new attempt, the time an attempt has, and two choices of the caller: what to be told
+**while the first attempt is in flight**, and what follows when an attempt is **overdue**. Neither has a default.
+
+The first rule that applies gives the answer. Only the first of them changes the record.
+
+| | What is found | Answer |
+|---|---|---|
+| 1 | no record, or one that has ended | `run`: the record is now in flight, by this attempt under this digest |
+| 2 | a record with another digest | `otherCall`: the key was used for another call |
+| 3 | a stored reply | that `reply` |
+| 4 | an attempt in flight, past its deadline | `outcomeUnknown` |
+| 5 | an attempt in flight | `wait` or `inFlight` (refused), as the caller chose |
+
+The handler runs on `run` and on no other answer. The digest is compared before the state is looked at, so another
+call is never told to wait. `wait` is an answer: nothing here sleeps or asks again, and a caller that waits begins
+again later.
+
+The deadline is the time of the begin and the time an attempt has. When the record ends is the choice for an overdue
+attempt, and it is written in the record, so that two hosts that choose differently agree about one record:
+
+- **run again**: the record ends at the deadline. The next begin is told to run, whatever its digest. A handler that
+  is still running then has a second one beside it.
+- **outcome unknown**, for a time: the record ends that much later than the deadline. Until then each begin with the
+  same digest is told `outcomeUnknown`, and one with another digest `otherCall`. The first attempt can still complete
+  or abandon, and that settles it. If it does neither, the record ends, and the next begin is told to run. This time,
+  like the time a reply is kept, is chosen to be longer than a client goes on sending the call.
+
+### 11.4 Complete and abandon
+
+An attempt **holds** the record where it is in flight by that attempt and has not ended.
+
+- **Complete** gives a reply and the time to keep it. Where the attempt holds the record, the record is now stored,
+  with that reply under the digest of the begin, and ends that time later.
+- **Abandon** leaves no record, where the attempt holds it.
+
+Each answers `held` or `notHeld`. **On `notHeld` nothing changed.** An attempt whose record ended and was then begun by
+another neither stores its reply over the other's record nor clears it. A second complete is `notHeld` too, and the
+first reply stands.
+
+A handler that answered a failure has answered, and that is a complete: the client is given the same failure again.
+**Abandon is only for a handler that had no effect.** The next attempt runs at once, so an abandon after an effect
+makes the effect happen twice.
+
+### 11.5 The order of a host's acts
+
+1. The decision serves the request. A stored reply is given with no other check, so begin comes after admission. It is
+   also what was answered then: where a caller's grant has narrowed since, it may hold more than a run would answer now.
+2. The key, the scope and the digest are read. A call with no key, or from a caller with no scope, runs with no record.
+3. Begin.
+4. On `run`, the handler; then complete with what it answered, or abandon; and then the reply is sent. On `notHeld`
+   the reply is still the answer to this client, and the host notes that the attempt was late.
+
+A store may fail. **A begin that did not answer is never a run**; if it was recorded all the same, the record ends as
+one of a stopped attempt does. After a complete that did not answer, the reply may be kept or not, and the host does
+not abandon.
+
+### 11.6 The store
+
+A store applies the rules of 11.3 and 11.4 to the record under a scope and a key, and each act is **atomic**: no other
+act on that record comes between its reading and its writing. A store that reads and then writes tells two begins that
+come together to run, and lets a late act write over a later attempt's record.
+
+The store in memory does not survive its process, and is not shared with another. It removes records that have ended,
+and has **no limit** on those that have not. A client chooses its keys, so a host limits how many calls it makes.
+
+### 11.7 What this does not do
+
+**A process can stop between a handler's effect and its complete.** The record is then in flight, and nothing in it
+says whether the effect happened. Run again risks that it happens twice. Outcome unknown risks that the call stays
+unanswered, though it may have had its effect, or none. A handler closes this only by making its effect and the record
+one transaction, or by noticing its own effect.
+
+A key protects a call for as long as its record lasts. A call sent again after the end runs again.
+
+## 12. The corpus
 
 Each file is a JSON object with `kind`, `description` and `vectors`.
 
@@ -415,6 +545,12 @@ Each file is a JSON object with `kind`, `description` and `vectors`.
   methods told.
 - `decisions.json`: a valid `surface`, the `rules`, a `request`, what the `stages` answer, the `calls` in order, and
   the `verdict`. A stage that is left out must not be asked.
+
+- `replays.json`: a list of `acts` on replay records, each `at` a number of milliseconds, with its `answer`. Numbers
+  name attempts, and an attempt that was not told to run holds nothing. A digest is that of its `call`, with no
+  arguments. An act is on the scope `ann` and the key `k-1` where it says no other. Times are in milliseconds.
+- `replay-digests.json`: what is `called`, the `arguments` as bytes in hexadecimal, and the `digest`.
+- `replay-keys.json`: a `text`, and whether it `isKey`.
 
 A surface's patterns are in the text form, or, where the text form cannot say one, a list of segments. A row leaves
 out a `bodyBytes` of zero, a `flood` limit it does not have, and `developmentOnly` where it is false. The other limits

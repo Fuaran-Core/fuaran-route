@@ -449,3 +449,104 @@ let decisions: Lazy<DecisionVector list> =
              Calls = items "calls" e |> List.map _.GetString()
              Verdict = verdict (e.GetProperty "verdict")
          }))
+
+(* ---- the replay record ---- *)
+
+type ReplayVector = {
+    Name: string
+    /// Each act, with what it is answered.
+    Acts: (ReplayActs.Placed * ReplayActs.Answer) list
+}
+
+let private milliseconds (name: string) (e: JsonElement) : TimeSpan =
+    TimeSpan.FromMilliseconds(e.GetProperty(name).GetInt64())
+
+let private replayAct (e: JsonElement) : ReplayActs.Act =
+    let attempt (act: JsonElement) = act.GetProperty("attempt").GetInt32()
+
+    match tryProperty "begin" e, tryProperty "complete" e with
+    | Some act, _ ->
+        ReplayActs.Act.Begin(
+            attempt act,
+            {
+                Digest = ReplayDigest.compute (text "call" act) [||]
+                WhileInFlight =
+                    match text "whileInFlight" act with
+                    | "wait" -> ReplayInFlight.Wait
+                    | "refuse" -> ReplayInFlight.Refuse
+                    | other -> failwithf "nothing to be told while in flight is %s" other
+                AttemptTime = milliseconds "attemptTime" act
+                WhenOverdue =
+                    let choice = act.GetProperty "whenOverdue"
+
+                    if choice.ValueKind = JsonValueKind.Object then
+                        ReplayOverdue.OutcomeUnknown(milliseconds "outcomeUnknownFor" choice)
+                    else
+                        match choice.GetString() with
+                        | "runAgain" -> ReplayOverdue.RunAgain
+                        | other -> failwithf "no choice for an overdue attempt is %s" other
+            }
+        )
+    | _, Some act -> ReplayActs.Act.Complete(attempt act, text "reply" act, milliseconds "keepFor" act)
+    | _ -> ReplayActs.Act.Abandon(attempt (e.GetProperty "abandon"))
+
+let private replayAnswer (e: JsonElement) : ReplayActs.Answer =
+    let begun = ReplayActs.Answer.Begun
+
+    if e.ValueKind = JsonValueKind.Object then
+        match tryProperty "run" e with
+        | Some number -> begun (ReplayOutcome.Run(ReplayActs.attempt (number.GetInt32())))
+        | None -> begun (ReplayOutcome.Reply(text "reply" e))
+    else
+        match e.GetString() with
+        | "wait" -> begun ReplayOutcome.Wait
+        | "inFlight" -> begun ReplayOutcome.InFlight
+        | "outcomeUnknown" -> begun ReplayOutcome.OutcomeUnknown
+        | "otherCall" -> begun ReplayOutcome.OtherCall
+        | "held" -> ReplayActs.Answer.Hold ReplayHold.Held
+        | "notHeld" -> ReplayActs.Answer.Hold ReplayHold.NotHeld
+        | other -> failwithf "no answer is %s" other
+
+let replays: Lazy<ReplayVector list> =
+    lazy
+        (let start = DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)
+
+         vectors "replays.json"
+         |> List.map (fun e -> {
+             Name = text "name" e
+             Acts =
+                 items "acts" e
+                 |> List.map (fun act ->
+                     let part (name: string) (otherwise: string) =
+                         tryProperty name act
+                         |> Option.map _.GetString()
+                         |> Option.defaultValue otherwise
+
+                     {
+                         Id = ReplayActs.idOf (part "scope" "ann") (part "key" "k-1")
+                         Now = start + milliseconds "at" act
+                         Act = replayAct act
+                     },
+                     replayAnswer (act.GetProperty "answer"))
+         }))
+
+type ReplayDigestVector = {
+    Called: string
+    Arguments: byte[]
+    Digest: string
+}
+
+let replayDigests: Lazy<ReplayDigestVector list> =
+    lazy
+        (vectors "replay-digests.json"
+         |> List.map (fun e -> {
+             Called = text "called" e
+             Arguments = Convert.FromHexString(text "arguments" e)
+             Digest = text "digest" e
+         }))
+
+/// Each text, and whether it is a key.
+let replayKeys: Lazy<(string * bool) list> =
+    lazy
+        (vectors "replay-keys.json"
+         |> List.map (fun e -> text "text" e, isTrue "isKey" e))

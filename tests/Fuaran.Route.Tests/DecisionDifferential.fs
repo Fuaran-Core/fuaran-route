@@ -14,11 +14,6 @@ open Fuaran.Route.Tests.Differential
 
 (* ---- the library's values in the model's terms, and back ---- *)
 
-let private toOption (value: 'a option) : RouteModel.opt<'a> =
-    match value with
-    | Some value -> RouteModel.OSome value
-    | None -> RouteModel.ONone
-
 let private toRules (rules: HeadRules) : DecisionModel.head_rules =
     let toLimit (limit: HeaderLimit) : DecisionModel.header_limit = {
         most_fields = bigint limit.Fields
@@ -221,7 +216,7 @@ let private about (request: RequestHead) (others: ResizeArray<string>) (stages: 
                     stages.IsWithinFloodLimit given caller row limit
     }
 
-let private caseOf (value: 'union) =
+let caseOf (value: 'union) =
     let case, _ =
         Microsoft.FSharp.Reflection.FSharpValue.GetUnionFields(value, typeof<'union>)
 

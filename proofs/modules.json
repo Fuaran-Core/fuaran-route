@@ -44,6 +44,17 @@
       "note": "The request decision: the rules on a raw target, the host, the headers and the body, the head step, the stages, the admission step and the calls it makes. Definitions only, each total."
     },
     {
+      "module": "ReplayModel",
+      "kind": "extracted",
+      "opens": [
+        "RouteModel"
+      ],
+      "budgetSeconds": 20,
+      "measuredSeconds": 1,
+      "fastestSeconds": 1,
+      "note": "The replay record: the form of a key and a scope, the bytes a digest is taken over, the record, and the change that begin, complete and abandon make to it. Definitions only, each total."
+    },
+    {
       "module": "RouteTheorems",
       "kind": "proofOnly",
       "opens": [
@@ -66,6 +77,18 @@
       "measuredSeconds": 83,
       "fastestSeconds": 83,
       "note": "What a capture reads; when a request is served, and when it waits for approval, exactly; the scope carried is the one narrowed and asked about; no stage changes what the head step answers; the stages are called in the fixed order; a hidden row is a missing one."
+    },
+    {
+      "module": "ReplayTheorems",
+      "kind": "proofOnly",
+      "opens": [
+        "RouteModel",
+        "ReplayModel"
+      ],
+      "budgetSeconds": 20,
+      "measuredSeconds": 4,
+      "fastestSeconds": 4,
+      "note": "A single run between two ends, over any acts; what stands until then; another digest is refused; an attempt that does not hold the record changes nothing; the reply answered is the run's; an ended record is as none; keys do not meet; one digest input is one call."
     }
   ]
 }

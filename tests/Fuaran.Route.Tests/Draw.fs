@@ -8,10 +8,10 @@ module Fuaran.Route.Tests.Draw
 open System
 open Fuaran.Route
 
-let private oneOf (rng: Random) (items: 'item list) : 'item = items.[rng.Next items.Length]
+let oneOf (rng: Random) (items: 'item list) : 'item = items.[rng.Next items.Length]
 
 /// True once in `n`.
-let private onceIn (rng: Random) (n: int) : bool = rng.Next n = 0
+let onceIn (rng: Random) (n: int) : bool = rng.Next n = 0
 
 let private pieces = [
     "a"

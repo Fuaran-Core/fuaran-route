@@ -74,6 +74,8 @@ let private casesOf (family: string) : string list option =
     | "Decision" -> namesOf DecisionTests.tests
     | "Proofs.Oracle" -> namesOf Differential.tests
     | "Proofs.Decision" -> namesOf DecisionDifferential.tests
+    | "Proofs.Replay" -> namesOf ReplayDifferential.tests
+    | "Replay" -> namesOf ReplayTests.tests
     | "Proofs.Ladder" -> Some caseNames
     | _ -> None
 

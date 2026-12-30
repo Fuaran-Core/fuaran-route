@@ -1,0 +1,27 @@
+{
+  "kind": "routeReplayKeys",
+  "description": "A text, and whether it is a key.",
+  "vectors": [
+    {"text": "a", "isKey": true},
+    {"text": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~", "isKey": true},
+    {"text": "~", "isKey": true},
+    {"text": "..", "isKey": true},
+    {"text": "0", "isKey": true},
+    {"text": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345", "isKey": true},
+    {"text": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456", "isKey": false},
+    {"text": "", "isKey": false},
+    {"text": " a", "isKey": false},
+    {"text": "a ", "isKey": false},
+    {"text": "a b", "isKey": false},
+    {"text": "a\n", "isKey": false},
+    {"text": "a/b", "isKey": false},
+    {"text": "a:b", "isKey": false},
+    {"text": "a%20b", "isKey": false},
+    {"text": "a+b", "isKey": false},
+    {"text": "a=", "isKey": false},
+    {"text": "\"a\"", "isKey": false},
+    {"text": "\u00e9", "isKey": false},
+    {"text": "\uff11", "isKey": false},
+    {"text": "a\u0000", "isKey": false}
+  ]
+}

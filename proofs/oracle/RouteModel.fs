@@ -3,6 +3,32 @@ module RouteModel
 #nowarn "26" "40" "49" "64" "1182" "3220"
 open FStarCustard
 
+let is_digit (c : bigint) : bool =
+  ((Prims.op_Greater_Equals c (48I)) && (Prims.op_Less_Equals c (57I)))
+
+let is_upper (c : bigint) : bool =
+  ((Prims.op_Greater_Equals c (65I)) && (Prims.op_Less_Equals c (90I)))
+
+let is_lower (c : bigint) : bool =
+  ((Prims.op_Greater_Equals c (97I)) && (Prims.op_Less_Equals c (122I)))
+
+type text = list<bigint>
+
+let rec len (xs : list<'a>) : bigint =
+  (match xs with
+   | [] -> (0I)
+   | (tmp :: rest) -> (Prims.op_Plus (1I) (len rest)))
+
+let rec append (xs : list<'a>) (ys : list<'a>) : list<'a> =
+  (match xs with
+   | [] -> ys
+   | (x :: rest) -> (x :: (append rest ys)))
+
+type opt<'a> =
+  | ONone
+  | OSome of 'a
+
+
 type http_method =
   | MGet
   | MHead
@@ -12,8 +38,6 @@ type http_method =
   | MDelete
   | MOptions
 
-
-type text = list<bigint>
 
 type capture =
   | CText
@@ -54,11 +78,6 @@ type flood_limit = {
   window : bigint;
 }
 
-type opt<'a> =
-  | ONone
-  | OSome of 'a
-
-
 type row<'a> = {
   kind : kind;
   requirement : requirement<'a>;
@@ -66,9 +85,6 @@ type row<'a> = {
   flood : opt<flood_limit>;
   development_only : bool;
 }
-
-let is_digit (c : bigint) : bool =
-  ((Prims.op_Greater_Equals c (48I)) && (Prims.op_Less_Equals c (57I)))
 
 let rec drop (n : bigint) (xs : list<bigint>) : list<bigint> =
   (if (Prims.op_Less_Equals n (0I)) then xs else (match xs with
@@ -91,9 +107,6 @@ type case_rule =
   | IgnoreAsciiCase
 
 
-let is_upper (c : bigint) : bool =
-  ((Prims.op_Greater_Equals c (65I)) && (Prims.op_Less_Equals c (90I)))
-
 let fold (c : bigint) : bigint =
   (if (is_upper c) then (Prims.op_Plus c (32I)) else c)
 
@@ -114,11 +127,6 @@ type route_class =
   | LAsset
   | LInbound
 
-
-let rec len (xs : list<'a>) : bigint =
-  (match xs with
-   | [] -> (0I)
-   | (tmp :: rest) -> (Prims.op_Plus (1I) (len rest)))
 
 type surface<'a> = {
   rows : list<row<'a>>;
@@ -213,9 +221,6 @@ let rec strip (r : case_rule) (p : list<bigint>) (s : list<bigint>) : opt<list<b
    | ((x :: p'), (y :: s')) -> (if (same_unit r x y) then (strip r p' s') else ONone)
    | tmp -> ONone)
 
-let is_lower (c : bigint) : bool =
-  ((Prims.op_Greater_Equals c (97I)) && (Prims.op_Less_Equals c (122I)))
-
 let reads_unit (k : capture) (c : bigint) : bool =
   (match k with
    | CText -> true
@@ -279,11 +284,6 @@ let find (s : surface<'a>) (q : request) : opt<row<'a>> =
   (match (first (row_matches q) (s).rows) with
    | (OSome (r)) -> (OSome (r))
    | ONone -> (if (fallback_may_answer (s).reserved q) then (first is_fallback (s).rows) else ONone))
-
-let rec append (xs : list<'a>) (ys : list<'a>) : list<'a> =
-  (match xs with
-   | [] -> ys
-   | (x :: rest) -> (x :: (append rest ys)))
 
 let rec path_of (segs : list<list<bigint>>) : list<bigint> =
   (match segs with

@@ -267,6 +267,104 @@
       }
     },
     {
+      "id": "replay-single-run",
+      "level": "proved",
+      "statement": "A begin is told to run exactly where no record is kept or the record has ended, whatever the record is; so never while an attempt is in flight, and never while a reply is kept. And between two runs of one key, over any acts in any number and by any attempts, late ones and a store's removals among them, one of these holds: the first attempt abandoned the record while it held it; or the later run is at or after the end of the reply the first attempt completed with; or, where it completed with none, the later run is at or after the end of the first attempt, which is its deadline and the time for which its caller chose that the outcome is unknown. Until one of them, every begin finds the first attempt's record as it was made: with another digest it is refused, and with the same it is told that the first is in flight before the deadline, and that the outcome is unknown from the deadline on. So under that choice the passing of the deadline never by itself lets a second attempt run.",
+      "boundary": "It is not that a call runs at most once between two ends: an attempt that abandons lets the next one run at once, with no end between. The hypotheses are that the instants do not decrease (`replay-clock-does-not-run-backwards`) and that the first attempt's identity is given to no later begin (`replay-attempts-not-reused`). It is about one key; `replay-keys-apart` carries it to a store of many. Each act is one step here, which a store has to make true (`replay-begin-is-atomic`). A run is what a begin was told, and not that an effect happened (`replay-crash-window`).",
+      "evidence": {
+        "theorem": "single_run",
+        "supporting": [
+          "runs_exactly",
+          "after_a_run",
+          "run_stands"
+        ],
+        "model": "proofs/ReplayTheorems.fst",
+        "prover": "proofs/proofs-kit.json"
+      }
+    },
+    {
+      "id": "replay-digest-mismatch-refused",
+      "level": "proved",
+      "statement": "Over any record that has not ended, in flight, overdue or stored, and whether or not any acts could have left it, a begin with a digest other than the record's is told that the key is another call's, and the record is left as it was. It is not told to run, not told to wait, and not given the reply.",
+      "boundary": "It speaks of digests. That two calls have two digests rests on `replay-digest-input-exact` and on `replay-digests-differ`. A record that has ended is as none, so there is no recorded digest to differ from, and a begin with any digest is told to run.",
+      "evidence": {
+        "theorem": "other_call_refused",
+        "supporting": [],
+        "model": "proofs/ReplayTheorems.fst",
+        "prover": "proofs/proofs-kit.json"
+      }
+    },
+    {
+      "id": "replay-late-act-changes-nothing",
+      "level": "proved",
+      "statement": "Over any record: where it is in flight by an attempt and has not ended, a complete by that attempt leaves the reply under the digest of its begin, and an abandon leaves nothing. Anywhere else a complete and an abandon leave the record as it was and answer that it is not held. And once another attempt has been told to run, no act by an earlier one is held again, whatever is done after and at whatever instant.",
+      "boundary": "An attempt that is late but whose record has not ended still holds it. The second part assumes that the earlier attempt's identity is given to no later begin (`replay-attempts-not-reused`).",
+      "evidence": {
+        "theorem": "superseded_never_holds",
+        "supporting": [
+          "late_act_changes_nothing",
+          "never_holder"
+        ],
+        "model": "proofs/ReplayTheorems.fst",
+        "prover": "proofs/proofs-kit.json"
+      }
+    },
+    {
+      "id": "replay-reply-is-the-runs",
+      "level": "proved",
+      "statement": "After any acts on a key under which nothing was kept at first, where a begin is answered with a reply, the last act that changed the record was a complete with that reply, whose time has not passed; and the change before that was a begin by the same attempt, under the digest now presented, which was told to run.",
+      "boundary": "It says which attempt gave the reply, and not that the reply is right. A store that begins with records it did not make is outside it.",
+      "evidence": {
+        "theorem": "reply_is_the_runs",
+        "supporting": [
+          "left_by_last_change"
+        ],
+        "model": "proofs/ReplayTheorems.fst",
+        "prover": "proofs/proofs-kit.json"
+      }
+    },
+    {
+      "id": "replay-ended-is-absent",
+      "level": "proved",
+      "statement": "From the instant a record ends on, a begin leaves and answers exactly what it would with no record, and a complete and an abandon answer that nothing is held, as they would with none. So no answer tells whether a store has removed a record that has ended.",
+      "boundary": "The store has to have looked at an instant no later than that of the act (`replay-clock-does-not-run-backwards`).",
+      "evidence": {
+        "theorem": "ended_is_absent",
+        "supporting": [],
+        "model": "proofs/ReplayTheorems.fst",
+        "prover": "proofs/proofs-kit.json"
+      }
+    },
+    {
+      "id": "replay-keys-apart",
+      "level": "proved",
+      "statement": "In a store of many keys, however the acts under them are mixed, the record under one scope and key is the one its own acts leave, in their order. So every claim here about the acts on one key holds of each key of a store.",
+      "boundary": "Shown by a lemma over a map from a scope and a key to a record, and not by typing. Two keys are the same where scope and key are both equal; that two callers have two scopes is the host's to keep (`replay-scope-names-one-caller`).",
+      "evidence": {
+        "theorem": "keys_apart",
+        "supporting": [],
+        "model": "proofs/ReplayTheorems.fst",
+        "prover": "proofs/proofs-kit.json"
+      }
+    },
+    {
+      "id": "replay-digest-input-exact",
+      "level": "proved",
+      "statement": "Two calls give a digest the same bytes to be taken over only where what is called is the same text and the arguments are the same bytes.",
+      "boundary": "For parts of fewer than 2^64 bytes. It is about the bytes hashed. The hash itself is not modelled.",
+      "evidence": {
+        "theorem": "digest_input_exact",
+        "supporting": [
+          "append_inverse",
+          "number_inverse",
+          "counted_inverse",
+          "unit_bytes_inverse"
+        ],
+        "model": "proofs/ReplayTheorems.fst",
+        "prover": "proofs/proofs-kit.json"
+      }
+    },
+    {
       "id": "route-differential",
       "level": "tested",
       "statement": "The oracle extracted from `proofs/RouteModel.fst` and the shipped library answer alike: every refusal in order, with raw rows allowed and refused; the row that answers a request, with what its captures read; what the pattern reader and writer answer; and each kind's class and case rule. They are compared over the corpus and over drawn surfaces, requests and pattern texts. A tally shows that each form of segment, each refusal, an overlap through text around a capture, both case rules and an overlap across them were reached, and two perturbed libraries fail the comparison.",
@@ -359,6 +457,74 @@
       }
     },
     {
+      "id": "replay-differential",
+      "level": "tested",
+      "statement": "The oracle extracted from `proofs/ReplayModel.fst` and the shipped library make the same change to a record and give the same answer, over the corpus, over drawn records and acts, the first and the last instant and the longest and the shortest time among them, and along drawn lists of acts, each on the record the last one left. The memory store answers as the oracle does over drawn acts under two keys. The two agree on which texts are keys and scopes, and a digest is the SHA-256 of the oracle's bytes. A tally shows that each answer, each state with each digest, and a complete and an abandon by the holder and by another attempt in each state were reached. Four copies of the transition with a mistake in them and three of the store fail the comparison, one that stores the reply of an attempt that was overtaken among them.",
+      "boundary": "A finite corpus and seeded draws, not every input. The acts of a drawn list are done one after another; what comes together is `replay-concurrent-begins`.",
+      "evidence": {
+        "family": "Proofs.Replay",
+        "cases": [
+          "the oracle, the library and the memory store agree on every vector of the corpus",
+          "the oracle and the library agree over drawn records and acts, seed 20261229",
+          "the oracle and the memory store agree over drawn acts, seed 20261229",
+          "the oracle and the library agree over drawn records and acts, seed 4099",
+          "the oracle and the memory store agree over drawn acts, seed 4099",
+          "the oracle and the library agree over drawn records and acts, seed 73",
+          "the oracle and the memory store agree over drawn acts, seed 73",
+          "the oracle and the library agree on what is a key, on what names a caller and on digests",
+          "the drawn acts reach every case worth reaching",
+          "the acts drawn for a store reach every answer",
+          "a library that stores the reply of an attempt that was overtaken fails the comparison",
+          "a library that lets an attempt that was overtaken clear the record fails the comparison",
+          "a library that tells another call to wait fails the comparison",
+          "a library that ends a record one tick late fails the comparison",
+          "a store that joins the scope and the key fails the comparison",
+          "a store that forgets whose the key is fails the comparison",
+          "a store that abandons what it should complete fails the comparison"
+        ],
+        "host": "tests/Fuaran.Route.Tests/ReplayDifferential.fs",
+        "model": "proofs/ReplayModel.fst",
+        "artifact": "proofs/oracle/ReplayModel.fs",
+        "seeds": [
+          "20261229",
+          "4099",
+          "73"
+        ]
+      }
+    },
+    {
+      "id": "replay-concurrent-begins",
+      "level": "tested",
+      "statement": "Of eight threads released together to begin one call under one key in the memory store, exactly one is told to run, in each of 2000 rounds. A store that reads the record, waits for the others and then writes tells all eight to run, so the test can fail. The memory store removes records that have ended as others are added, keeps those that have not, and gives no attempt twice.",
+      "boundary": "The rounds that were run, on the machines that ran them. It is about the memory store. Every other store has to be shown atomic by whoever writes it.",
+      "evidence": {
+        "family": "Replay",
+        "cases": [
+          "of 8 begins that come together, exactly one is told to run, in each of 2000 rounds",
+          "a store that reads and then writes tells every begin to run",
+          "an attempt is not given again after it was abandoned or its record was removed",
+          "a store in memory removes the records that have ended, and no others",
+          "a store in memory has no limit on the records that have not ended"
+        ],
+        "host": "tests/Fuaran.Route.Tests/ReplayTests.fs"
+      }
+    },
+    {
+      "id": "replay-answers-every-input",
+      "level": "tested",
+      "statement": "A null, an empty and a blank text are no key and no scope, a null is read as empty in a digest, and a value of those types that nobody read raises nothing in a store. Nor do the first and the last instant, instants fourteen hours from UTC beside them, and the shortest and the longest time; and no end comes before the act that set it.",
+      "boundary": "A store over a database can raise, and its caller has to take that for no answer.",
+      "evidence": {
+        "family": "Replay",
+        "cases": [
+          "a null, an empty and a blank text are no key and no scope, and are not raised",
+          "a digest is taken over units, half of a surrogate pair among them",
+          "no instant and no duration is raised on"
+        ],
+        "host": "tests/Fuaran.Route.Tests/ReplayTests.fs"
+      }
+    },
+    {
       "id": "ladder-holds-to-the-tree",
       "level": "tested",
       "statement": "This file is checked against the repository: every proved row names declarations of a model on the roster, every lemma of a checked model is named by a proved row, every tested row's cases exist, every assumed row states its assumption, class and closure, and every named file exists. A mutation for each rule is refused.",
@@ -414,6 +580,72 @@
       }
     },
     {
+      "id": "replay-begin-is-atomic",
+      "level": "assumed",
+      "statement": "A store applies each function of `Replay` to the record under a scope and a key as one atomic act: no other act on that record comes between its reading and its writing.",
+      "boundary": "What a store without this loses: two begins that come together both find no record and are both told to run, so the effect happens twice; and a complete or an abandon that read before another attempt began writes over that attempt's record. The library cannot tell such a store from a right one.",
+      "class": "host-premise",
+      "closes": "permanent",
+      "evidence": {
+        "assumption": "begin, complete and abandon are each one atomic act on the record"
+      }
+    },
+    {
+      "id": "replay-clock-does-not-run-backwards",
+      "level": "assumed",
+      "statement": "The instants given to the acts on one record do not decrease, from whichever host each comes.",
+      "boundary": "Where a clock is behind the one that ran before it, a store may have removed a record that by the later clock has ended, and the call runs again before its end. Clocks that differ between hosts make a record end that much early or late, so a time is chosen well above the difference.",
+      "class": "host-premise",
+      "closes": "permanent",
+      "evidence": {
+        "assumption": "the clocks of the hosts that share a store are one clock that does not go back"
+      }
+    },
+    {
+      "id": "replay-attempts-not-reused",
+      "level": "assumed",
+      "statement": "A store gives each begin an attempt that no begin was given before, under any key, after an abandon, a removal or a restart included.",
+      "boundary": "`ReplayAttempt.create` draws it at random from 122 bits, so it is a matter of chance, and a very small one. A count kept in the record starts again when the record goes, and then a late attempt could hold the record of a new one.",
+      "class": "host-premise",
+      "closes": "permanent",
+      "evidence": {
+        "assumption": "no two begins are given one attempt"
+      }
+    },
+    {
+      "id": "replay-digests-differ",
+      "level": "assumed",
+      "statement": "No two calls that a host is sent have one digest: SHA-256 does not give the bytes of two calls the same value.",
+      "boundary": "Were it to, a key used again for another call would be answered with the first call's reply. The arguments are supplied in one canonical spelling, and what is called and the arguments hold all that the handler reads and that can change what it does: something left out is something in which two calls can differ unseen.",
+      "class": "premise",
+      "closes": "permanent",
+      "evidence": {
+        "assumption": "SHA-256 has no collision among the calls of a host, and a host digests the whole of a call"
+      }
+    },
+    {
+      "id": "replay-scope-names-one-caller",
+      "level": "assumed",
+      "statement": "A scope names one caller, and a caller the application did not identify has none.",
+      "boundary": "`ReplayScope.ofCaller` refuses a blank name, and cannot tell a name from one made up for everybody. Two callers under one scope that use one key are one caller here, and one is answered with the other's reply.",
+      "class": "host-premise",
+      "closes": "permanent",
+      "evidence": {
+        "assumption": "no two callers have one scope"
+      }
+    },
+    {
+      "id": "replay-crash-window",
+      "level": "assumed",
+      "statement": "A process can stop between a handler's effect and its complete, and the record is then in flight with nothing to say whether the effect happened. This is a limit of the record, and it is stated and not closed. An abandon is made only where the handler had no effect.",
+      "boundary": "What each choice for an overdue attempt then risks. Run again: the next begin after the deadline runs, and the effect may happen twice; so may it where the first handler is only slow and is still running. Outcome unknown: nobody runs for the time chosen, and the call stays unanswered though its effect may have happened or not; after that time it runs again, with the first risk. An abandon after an effect has the first risk at once.",
+      "class": "host-premise",
+      "closes": "permanent",
+      "evidence": {
+        "assumption": "a host chooses with this in view, or makes the effect and the record one transaction"
+      }
+    },
+    {
       "id": "text-is-utf16-code-units",
       "level": "assumed",
       "statement": "The model's text is a list of integers and the library's a .NET string; the two are compared as UTF-16 code units, and the model's integers are unbounded where the library's lengths are 32-bit.",
@@ -438,7 +670,7 @@
     {
       "id": "choices-the-language-left-open",
       "level": "policy",
-      "statement": "What a trailing capture takes, what a path is, how each kind compares case, what a raw row's class is, how a brace is written, which targets are refused, which classes call for the cross-site check, where each stage stands and what each reason tells are choices, not theorems. They are recorded with their reasons.",
+      "statement": "What a trailing capture takes, what a path is, how each kind compares case, what a raw row's class is, how a brace is written, which targets are refused, which classes call for the cross-site check, where each stage stands, what each reason tells, when a replay record ends and what an attempt after its end is told are choices, not theorems. They are recorded with their reasons.",
       "boundary": "A decision may be revisited; the specification says what holds at a version.",
       "evidence": {
         "document": "DECISIONS.md"
