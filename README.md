@@ -98,7 +98,9 @@ narrow, admit, the flood limit, and nothing after a refusal. A handler takes an 
 step makes one, so a handler cannot be called for a request that nobody decided.
 
 A bad credential, such as a session that has ended, is refused by a row that needs somebody. A public row serves the
-request as an anonymous caller's, so the sign-in page still opens.
+request as an anonymous caller's, so the sign-in page still opens. The handler there cannot tell a bad credential
+from none. A host that wants to act on one, for example to clear the cookie of a session that has ended, notes it in
+its own `Identify`.
 
 A captured value is the path's own text and is not decoded. The specification says what it may still hold.
 

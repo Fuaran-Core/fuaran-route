@@ -359,6 +359,9 @@ none after a refusal:
   too: every later stage is asked, or not, as for a request that presented none, and the caller served is anonymous.
   Such a caller has no scope, so no replay record is kept for its call, and the call may run twice if it is sent again
   (section 11).
+- On a public row, what serves the request cannot tell a credential that was not good from none, since the caller is
+  anonymous either way. A host that wants to act on a bad credential there, for example to clear the cookie of a
+  session that has ended, notes it in its own identify stage.
 - Stage 4 is asked with the scope stage 3 answered. Nothing later sees another.
 - A request that **needs approval is counted by stage 5 first**. The verdict is that approval is needed only where the
   caller is within the limit.

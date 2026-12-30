@@ -164,7 +164,8 @@ without limit.
   browser still sends a session that has ended: the front page would refuse them, and so would the sign-in page, which
   is where `signIn` sends them. Nothing is hidden for long, since the first request to a row that needs somebody still
   tells the caller that the credential is not good. Changed on 2026-12-30, before any release: until then every row
-  refused it.
+  refused it. A handler on a public row therefore cannot tell a bad credential from none, and a host that wants to act
+  on one there notes it in its own identify stage.
 - *Narrow cannot refuse.* A principal with nothing on a row has an empty scope, and admit refuses it.
 
 **Reason and told are two values.** The reason is for a log and is exact. What is told is a function of the reason and

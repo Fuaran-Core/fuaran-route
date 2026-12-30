@@ -70,7 +70,7 @@ type Reason =
     | TooManyHeaders
     /// A header line is larger than the row's class allows.
     | HeaderTooLarge
-    /// The identify stage found that what the request presented is not good.
+    /// The identify stage found that what the request presented is not good, and the row is not public.
     | CredentialRefused
     /// Nobody was identified, and the row is not public.
     | NotIdentified
