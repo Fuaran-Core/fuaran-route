@@ -20,9 +20,10 @@
 ///   2. `head_matched`: what a request that the head step matched has passed.
 ///   3. `hidden_is_missing`: a row this build does not have and a row nobody wrote answer alike.
 ///   4. `serves_exactly`: when a request is served, and when it waits for approval, exactly.
-///   5. `narrowing_never_widens`: the scope carried is the one narrowed, asked about and within the grant.
-///   6. `head_decides_first`: what the head step answers, no stage changes.
-///   7. `stages_in_order`: the calls made are a first part of the stages due, in the fixed order.
+///   5. `not_good_is_nobody_or_refused`: what follows when what a request presented is not good.
+///   6. `narrowing_never_widens`: the scope carried is the one narrowed, asked about and within the grant.
+///   7. `head_decides_first`: what the head step answers, no stage changes.
+///   8. `stages_in_order`: the calls made are a first part of the stages due, in the fixed order.
 module DecisionTheorems
 
 open RouteModel
@@ -141,12 +142,14 @@ let hidden_is_missing (#a: Type0) (rules: head_rules) (s: surface a) (q: head_re
 (* ---- when a request is served ---------------------------------------------------------------------- *)
 
 /// The stages before the admit stage let the request through, and it is from `c`: the identify stage answered, the
-/// cross-site check passed where the row's class calls for it, and the scope is the one narrowed for this row.
+/// cross-site check passed where the row's class calls for it, and the scope is the one narrowed for this row. Where
+/// what was presented is not good, only a public row lets the request through, and it is from nobody.
 let reached (#a #p #s: Type0) (st: stages a p s) (m: matched a) (c: caller p s) : Tot prop =
   (checks_cross_site (class_of m.found.kind) m.verb_read ==> st.is_cross_site m.asked = false) /\
   (match st.identify m.asked, c with
    | IIdentified who, Known who' scope -> who' == who /\ scope == st.narrow who m.found
    | IAnonymous, Nobody -> True
+   | IRefused, Nobody -> RPublic? m.found.requirement
    | _ -> False)
 
 /// The flood stage let it through, where the row has a limit.
@@ -195,6 +198,24 @@ let nobody_is_served_publicly
       | VServe v -> v.from == Nobody /\ RPublic? v.about.found.requirement
       | VNeedsApproval _ -> False
       | VRefused _ -> True)) = ()
+
+/// The same stages, where identify answers that nobody is there.
+let with_nobody (#a #p #s: Type0) (st: stages a p s) : Tot (stages a p s) =
+  { st with identify = (fun _ -> IAnonymous) }
+
+/// **What is not good is nobody's on a public row, and is refused on any other.** Where the identify stage answers
+/// that what was presented is not good: on a row that needs somebody the request is refused for that reason and no
+/// other stage is called, so it is never served there; on a public row the decision, the calls included, is the one
+/// made where nobody is there.
+let not_good_is_nobody_or_refused
+  (#a #p #s: Type0) (rules: head_rules) (sf: surface a) (st: stages a p s) (q: head_request)
+  : Lemma (requires IRefused? (st.identify q))
+    (ensures (match head rules sf q with
+      | HRefused _ -> True
+      | HMatched m ->
+        let o = decide rules sf st q in
+        if RPublic? m.found.requirement then o == decide rules sf (with_nobody st) q
+        else o == { verdict = VRefused (refuse_by m.found WCredential); calls = [CIdentify] })) = ()
 
 (* ---- narrowing ------------------------------------------------------------------------------------- *)
 

@@ -426,11 +426,15 @@ let cross_site_stage (st : stages<'a, 'p, 's>) (m : matched<'a>) (who : RouteMod
   (if (checks_cross_site (RouteModel.class_of ((m).found).kind) (m).verb_read) then (after CCrossSite (if ((st).is_cross_site (m).asked) then (decided (VRefused ((refuse_by (m).found WCrossSite)))) else (narrow_stage st m who))) else (narrow_stage st m who))
 
 let admission (st : stages<'a, 'p, 's>) (m : matched<'a>) : outcome<'a, 'p, 's> =
-  (after CIdentify (match ((st).identify (m).asked) with
-                    | IRefused -> (decided (VRefused ((refuse_by (m).found WCredential))))
-                    | IAnonymous -> (cross_site_stage st m RouteModel.ONone)
-                    | (IIdentified (who)) -> 
-                        (cross_site_stage st m (RouteModel.OSome (who)))))
+  (after CIdentify (match (((st).identify (m).asked), ((m).found).requirement) with
+                    | ((IIdentified (who)), tmp) -> 
+                        (cross_site_stage st m (RouteModel.OSome (who)))
+                    | (IRefused, (RouteModel.RRequire (tmp))) -> 
+                        (decided (VRefused ((refuse_by (m).found WCredential))))
+                    | (IRefused, (RouteModel.RPublic (tmp))) -> 
+                        (cross_site_stage st m RouteModel.ONone)
+                    | (IAnonymous, tmp) -> 
+                        (cross_site_stage st m RouteModel.ONone)))
 
 let decide (rules : head_rules) (sf : RouteModel.surface<'a>) (st : stages<'a, 'p, 's>) (q : head_request) : outcome<'a, 'p, 's> =
   (match (head rules sf q) with

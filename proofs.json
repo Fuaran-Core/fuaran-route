@@ -186,13 +186,14 @@
     {
       "id": "route-no-serve-without-admission",
       "level": "proved",
-      "statement": "For every surface, head rules, stages and request, the decision serves with a value exactly when: the head step matched the row the value is about; the caller it names is the one the identify and narrow stages gave; the cross-site check passed, where the row's class calls for it; the row is public, or the admit stage admitted that principal, with that scope, for that requirement; and the flood stage let it through, where the row has a limit. A request the identify stage gave no principal for is served on a public row alone, and never waits for approval. It waits for approval exactly when the same holds and the admit stage answered that approval is needed. A matched row is one of the surface, one this build has, and the row `find` answers for the target's path; the target passed every rule, and the host is declared.",
+      "statement": "For every surface, head rules, stages and request, the decision serves with a value exactly when: the head step matched the row the value is about; the caller it names is the one the identify and narrow stages gave; the cross-site check passed, where the row's class calls for it; the row is public, or the admit stage admitted that principal, with that scope, for that requirement; and the flood stage let it through, where the row has a limit. A request the identify stage gave no principal for is served on a public row alone, and never waits for approval. Where that stage answered that what was presented is not good, a row that is not public refuses the request for that reason and no other stage is asked; on a public row the decision and the calls are those of a request from nobody. It waits for approval exactly when the same holds and the admit stage answered that approval is needed. A matched row is one of the surface, one this build has, and the row `find` answers for the target's path; the target passed every rule, and the host is declared.",
       "boundary": "About the model in `proofs/DecisionModel.fst`, whose stages are total functions: a stage of the library may read a store, may raise, and may answer differently when asked twice, and each is asked at most once. Whether a stage answers rightly is its contract (`stage-functions-keep-their-contracts`). That a handler cannot run without a value is a property of the types (`route-admission-value`) and of the caller's use of them (`handlers-take-the-admission`). A value does not wear out: nothing here says it is used once.",
       "evidence": {
         "theorem": "serves_exactly",
         "supporting": [
           "waits_exactly",
           "nobody_is_served_publicly",
+          "not_good_is_nobody_or_refused",
           "head_matched",
           "existing_here",
           "existing_no_more"
@@ -395,7 +396,7 @@
     {
       "id": "route-decision-differential",
       "level": "tested",
-      "statement": "The oracle extracted from `proofs/DecisionModel.fst` and the shipped library decide alike: the verdict, the reason and what is told, the row and what its captures read, the caller and the scope; and they ask the same stages, about the same things, in the same order. They are compared over the corpus and over drawn surfaces, rules, requests and stage answers. A tally shows that each reason, each thing told, a verdict of each kind and decisions of no stage to five were reached. Four perturbed libraries fail the comparison: one that counts a request before it admits the caller, one that decodes the target first, one that shows a row its build does not have, and one that admits under another scope.",
+      "statement": "The oracle extracted from `proofs/DecisionModel.fst` and the shipped library decide alike: the verdict, the reason and what is told, the row and what its captures read, the caller and the scope; and they ask the same stages, about the same things, in the same order. They are compared over the corpus and over drawn surfaces, rules, requests and stage answers. A tally shows that each reason, each thing told, a verdict of each kind, a request served although what it presented is not good, and decisions of no stage to five were reached. Five perturbed libraries fail the comparison: one that counts a request before it admits the caller, one that decodes the target first, one that shows a row its build does not have, one that admits under another scope, and one that refuses what is not good on a public row.",
       "boundary": "A finite corpus and seeded draws, not every input. The drawn stages answer at once and never raise.",
       "evidence": {
         "family": "Proofs.Decision",
@@ -409,7 +410,8 @@
           "a library that counts a request before it admits the caller fails the comparison",
           "a library that decodes a target before it reads it fails the comparison",
           "a library that shows every row in every build fails the comparison",
-          "a library that admits under another scope fails the comparison"
+          "a library that admits under another scope fails the comparison",
+          "a library that refuses what is not good on a public row fails the comparison"
         ],
         "host": "tests/Fuaran.Route.Tests/DecisionDifferential.fs",
         "model": "proofs/DecisionModel.fst",
@@ -571,7 +573,7 @@
     {
       "id": "stage-functions-keep-their-contracts",
       "level": "assumed",
-      "statement": "Each stage does what its contract says. Identify answers a principal only for a credential it checked, and answers that a bad one is refused. The cross-site stage says whether the request came from a site the application does not trust. Narrow answers a scope within the principal's grant. Admit admits only a principal who, with that scope, meets the requirement. The flood stage counts the request, and says whether the caller is within the limit.",
+      "statement": "Each stage does what its contract says. Identify answers a principal only for a credential it checked, and says of a bad one that it is not good. The cross-site stage says whether the request came from a site the application does not trust. Narrow answers a scope within the principal's grant. Admit admits only a principal who, with that scope, meets the requirement. The flood stage counts the request, and says whether the caller is within the limit.",
       "boundary": "The decision fixes when each is asked, with what, and what follows. It cannot tell a wrong answer from a right one.",
       "class": "host-premise",
       "closes": "permanent",

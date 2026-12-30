@@ -10,7 +10,8 @@ type Identity<'principal> =
     | Identified of 'principal
     /// The request presented nothing, or nothing the application reads as a claim to be somebody.
     | Anonymous
-    /// What the request presented is not good. It is refused, on a public row too.
+    /// What the request presented is not good. A row that needs somebody refuses it. A public row answers it as
+    /// `Anonymous`.
     | Refused
 
 /// What the admit stage answers.
@@ -154,10 +155,12 @@ module internal Order =
     /// The stages over a matched request: identify, the cross-site check, narrow, admit, the flood limit.
     let ofStages (matched: MatchedRequest<'requirement>) : Next<'principal, 'scope, 'requirement> =
         Next.Identify(fun identity ->
-            match identity with
-            | Identity.Refused -> refuse matched Reason.CredentialRefused
-            | Identity.Anonymous -> crossSite matched None
-            | Identity.Identified principal -> crossSite matched (Some principal))
+            match identity, matched.Row.Requirement with
+            | Identity.Identified principal, _ -> crossSite matched (Some principal)
+            | Identity.Refused, Requirement.Required _ -> refuse matched Reason.CredentialRefused
+            // A caller can leave a bad credential out, so refusing one here would protect nothing.
+            | Identity.Refused, Requirement.Public _
+            | Identity.Anonymous, _ -> crossSite matched None)
 
 /// The request decision, in two steps. The first reads the request alone, so a request it refuses costs no lookup. The
 /// second asks the host's stages, in an order the host cannot change.

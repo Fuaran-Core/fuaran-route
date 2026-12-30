@@ -97,6 +97,9 @@ The application says what each function answers. It does not say when it is aske
 narrow, admit, the flood limit, and nothing after a refusal. A handler takes an `Admission`, and only the admission
 step makes one, so a handler cannot be called for a request that nobody decided.
 
+A bad credential, such as a session that has ended, is refused by a row that needs somebody. A public row serves the
+request as an anonymous caller's, so the sign-in page still opens.
+
 A captured value is the path's own text and is not decoded. The specification says what it may still hold.
 
 ## A call sent again

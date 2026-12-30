@@ -173,6 +173,47 @@ let tests =
 
             Expect.isGreaterThan refused 100 "the corpus holds refusals to ask about")
 
+        testCase "what is not good is decided as nobody on a public row, and refused on any other" (fun () ->
+            let mutable publicRows = 0
+            let mutable otherRows = 0
+
+            for vector in Corpus.decisions.Value do
+                let valid = CorpusTests.validated vector.Surface
+
+                match Decision.head vector.Rules valid vector.Request with
+                | Error _ -> ()
+                | Ok matched ->
+                    for isCrossSite in [ false; true ] do
+                        for isWithin in [ false; true ] do
+                            let decidedFor identity =
+                                Observed.observe
+                                    valid
+                                    {
+                                        stagesThatRaise with
+                                            Identify = fun _ -> async.Return identity
+                                            IsCrossSite = fun _ -> async.Return isCrossSite
+                                            IsWithinFloodLimit = fun _ _ _ _ -> async.Return isWithin
+                                    }
+                                    (fun stages -> Decision.admit stages matched)
+
+                            let verdict, calls = decidedFor Identity.Refused
+
+                            match matched.Row.Requirement with
+                            | Requirement.Public _ ->
+                                publicRows <- publicRows + 1
+                                Expect.equal (verdict, calls) (decidedFor Identity.Anonymous) vector.Name
+                            | Requirement.Required _ ->
+                                otherRows <- otherRows + 1
+                                Expect.equal calls [ Observed.Call.Identify ] vector.Name
+
+                                match verdict with
+                                | Observed.Answered.Refused refused ->
+                                    Expect.equal refused.Reason Reason.CredentialRefused vector.Name
+                                | other -> failtestf "%s: %A" vector.Name other
+
+            Expect.isGreaterThan publicRows 20 "public rows were asked about"
+            Expect.isGreaterThan otherRows 20 "other rows were asked about")
+
         testCase "a hostile target is refused wherever it stands in a path" (fun () ->
             let hostile = [
                 "a%2Fb", Reason.EncodedSlash

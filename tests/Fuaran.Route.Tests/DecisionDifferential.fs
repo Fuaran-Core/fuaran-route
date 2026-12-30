@@ -229,6 +229,9 @@ let private tallyVerdict (tally: Tally) (question: Question<_, _, _>) verdict ca
 
         if not matched.Captures.IsEmpty then
             reach tally "served: with captures"
+
+        if Async.RunSynchronously(question.Stages.Identify question.Request) = Identity.Refused then
+            reach tally "served: with what was presented not good"
     | Observed.Answered.NeedsApproval _ -> reach tally "needs approval"
     | Observed.Answered.Refused refused ->
         reach tally ("refused: " + caseOf refused.Reason)
@@ -314,6 +317,7 @@ let private mustReach = [
     "served: Anonymous", 20
     "served: Identified", 20
     "served: with captures", 20
+    "served: with what was presented not good", 20
     "needs approval", 20
     "asked: the cross-site check", 20
     for stages in 0..5 do
@@ -381,6 +385,33 @@ let private ignoringTheScope: Library<string, int, int> =
                         }
             }
             request
+
+/// What is not good is refused on every row, a public one too.
+let private refusingOnEveryRow: Library<string, int, int> =
+    fun rules surface stages request ->
+        match Decision.head rules surface request with
+        | Error refused -> async.Return(Verdict.Refused refused)
+        | Ok matched -> async {
+            match! stages.Identify request with
+            | Identity.Refused ->
+                return
+                    Verdict.Refused {
+                        Reason = Reason.CredentialRefused
+                        Told =
+                            if matched.Row.Exposure.DevelopmentOnly then
+                                Told.NotFound
+                            else
+                                Told.SignIn
+                    }
+            | identity ->
+                return!
+                    Decision.admit
+                        {
+                            stages with
+                                Identify = fun _ -> async.Return identity
+                        }
+                        matched
+          }
 
 let tests =
     testList "Proofs.Decision" [
@@ -467,6 +498,7 @@ let tests =
                 "that decodes a target before it reads it", decodingFirst
                 "that shows every row in every build", showingEveryRow
                 "that admits under another scope", ignoringTheScope
+                "that refuses what is not good on a public row", refusingOnEveryRow
             ] do
             testCase (sprintf "a library %s fails the comparison" mistake) (fun () ->
                 Expect.isNonEmpty (overDrawn library (Tally()) seeds.Head 1000) "it disagrees with the oracle")

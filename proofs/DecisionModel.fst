@@ -495,13 +495,15 @@ let cross_site_stage (#a #p #s: Type0) (st: stages a p s) (m: matched a) (who: o
       (if st.is_cross_site m.asked then decided (VRefused (refuse_by m.found WCrossSite)) else narrow_stage st m who)
   else narrow_stage st m who
 
-/// The admission step: identify, the cross-site check, narrow, admit, the flood limit.
+/// The admission step: identify, the cross-site check, narrow, admit, the flood limit. What is not good is refused by
+/// a row that needs somebody, and is nobody's on a public row.
 let admission (#a #p #s: Type0) (st: stages a p s) (m: matched a) : Tot (outcome a p s) =
   after CIdentify
-    (match st.identify m.asked with
-     | IRefused -> decided (VRefused (refuse_by m.found WCredential))
-     | IAnonymous -> cross_site_stage st m ONone
-     | IIdentified who -> cross_site_stage st m (OSome who))
+    (match st.identify m.asked, m.found.requirement with
+     | IIdentified who, _ -> cross_site_stage st m (OSome who)
+     | IRefused, RRequire _ -> decided (VRefused (refuse_by m.found WCredential))
+     | IRefused, RPublic _ -> cross_site_stage st m ONone
+     | IAnonymous, _ -> cross_site_stage st m ONone)
 
 /// The decision: the head step, and the admission step over what it matched.
 let decide (#a #p #s: Type0) (rules: head_rules) (sf: surface a) (st: stages a p s) (q: head_request)

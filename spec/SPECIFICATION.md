@@ -346,7 +346,7 @@ none after a refusal:
 
 | | Stage | Asked when | It answers | Refused with |
 |---|---|---|---|---|
-| 1 | identify | always | a principal; anonymous; or that what was presented is not good | `credentialRefused` |
+| 1 | identify | always | a principal; anonymous; or that what was presented is not good | `credentialRefused`, where the row is not public |
 | 2 | cross-site check | the class and the method call for it | whether the request came from a site the application does not trust | `crossSite` |
 | 3 | narrow | there is a principal | the principal's scope on this row, within what the principal is granted | |
 | 4 | admit | the row is not public | admitted; needs approval; or refused | `notAdmitted` |
@@ -354,7 +354,11 @@ none after a refusal:
 
 - An **anonymous** caller has no scope. In the place of stage 4, a row that is not public refuses one with
   `notIdentified`, and the stage is not asked.
-- A credential that is **not good is refused on a public row too**. A request that presents none is anonymous.
+- A request that presents no credential is anonymous. One whose credential is **not good** is refused with
+  `credentialRefused` by a row that is not public, and no other stage is asked. On a **public** row it is anonymous
+  too: every later stage is asked, or not, as for a request that presented none, and the caller served is anonymous.
+  Such a caller has no scope, so no replay record is kept for its call, and the call may run twice if it is sent again
+  (section 11).
 - Stage 4 is asked with the scope stage 3 answered. Nothing later sees another.
 - A request that **needs approval is counted by stage 5 first**. The verdict is that approval is needed only where the
   caller is within the limit.

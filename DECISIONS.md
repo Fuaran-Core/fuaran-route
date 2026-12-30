@@ -159,7 +159,12 @@ use up the limit of one who is; and it is asked before an approval is put up, so
 without limit.
 
 - *An anonymous caller on a row that is not public is refused by the library.* No host has to remember to.
-- *A bad credential is refused on a public row.* Taking it for nobody would hide from a caller that a session ended.
+- *A bad credential on a public row is served as an anonymous caller, and refused on any other row.* Refusing it on a
+  public row would protect nothing, because a caller can leave the credential out. It would only harm a visitor whose
+  browser still sends a session that has ended: the front page would refuse them, and so would the sign-in page, which
+  is where `signIn` sends them. Nothing is hidden for long, since the first request to a row that needs somebody still
+  tells the caller that the credential is not good. Changed on 2026-12-30, before any release: until then every row
+  refused it.
 - *Narrow cannot refuse.* A principal with nothing on a row has an empty scope, and admit refuses it.
 
 **Reason and told are two values.** The reason is for a log and is exact. What is told is a function of the reason and
