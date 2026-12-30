@@ -13,14 +13,19 @@ open Fuaran.Route
 
 (* ---- the library's values in the model's terms, and back ---- *)
 
-let private toText (text: string) : RouteModel.text =
+let toText (text: string) : RouteModel.text =
     if isNull text then
         []
     else
         [ for c in text -> bigint (int c) ]
 
-let private ofText (text: RouteModel.text) : string =
+let ofText (text: RouteModel.text) : string =
     String [| for unit in text -> char (int unit) |]
+
+let ofCaptured (captured: RouteModel.captured) : Captured = {
+    Name = ofText captured.capture
+    Value = ofText captured.value
+}
 
 let private toSegment (segment: Segment) : RouteModel.segment =
     match segment with
@@ -48,7 +53,7 @@ let private ofSegment (segment: RouteModel.segment) : Segment =
 
         Segment.Capture(ofText before, ofText name, reads, ofText after)
 
-let private toMethod (method: Method) : RouteModel.http_method =
+let toMethod (method: Method) : RouteModel.http_method =
     match method with
     | Method.Get -> RouteModel.MGet
     | Method.Head -> RouteModel.MHead
@@ -73,7 +78,7 @@ let private toKind (kind: Kind) : RouteModel.kind =
     | Kind.Inbound value -> RouteModel.KInbound(matching value)
     | Kind.Raw value -> RouteModel.KRaw(matching value)
 
-let private toSurface (surface: Surface<'requirement>) : RouteModel.surface<'requirement> = {
+let toSurface (surface: Surface<'requirement>) : RouteModel.surface<'requirement> = {
     rows = [
         for row in surface.Rows ->
             {
@@ -82,6 +87,16 @@ let private toSurface (surface: Surface<'requirement>) : RouteModel.surface<'req
                     match row.Requirement with
                     | Requirement.Public reason -> RouteModel.RPublic(toText reason)
                     | Requirement.Required what -> RouteModel.RRequire what
+                body_bytes = bigint row.Limits.BodyBytes
+                flood =
+                    match row.Limits.Flood with
+                    | None -> RouteModel.ONone
+                    | Some limit ->
+                        RouteModel.OSome {
+                            requests = bigint limit.Requests
+                            window = bigint limit.WindowSeconds
+                        }
+                development_only = row.Exposure.DevelopmentOnly
             }
     ]
     reserved = surface.ReservedPrefixes |> List.map (List.map toSegment)
@@ -146,7 +161,7 @@ let private ofReading (answer: RouteModel.read_answer) : Result<Pattern, NotAPat
 /// What of the library is compared, over surfaces whose requirement is `'requirement`.
 type private Library<'requirement> = {
     Refusals: RawRows -> Surface<'requirement> -> Refusal list
-    Find: ValidatedSurface<'requirement> -> Request -> Row<'requirement> option
+    Answer: ValidatedSurface<'requirement> -> Request -> Answer<'requirement> option
 }
 
 let private shipped<'requirement> : Library<'requirement> = {
@@ -155,13 +170,13 @@ let private shipped<'requirement> : Library<'requirement> = {
             match Surface.validate raw surface with
             | Ok _ -> []
             | Error refusals -> refusals
-    Find = Surface.find
+    Answer = Surface.answer
 }
 
 /// How often each case worth reaching was reached.
-type private Tally = Dictionary<string, int>
+type Tally = Dictionary<string, int>
 
-let private reach (tally: Tally) (what: string) =
+let reach (tally: Tally) (what: string) =
     tally.[what] <- 1 + (tally.TryGetValue what |> snd)
 
 let private formOf (segment: Segment) =
@@ -249,20 +264,20 @@ let private overSurface
             reach tally "a valid surface"
 
             for request in requests do
-                // The rows of a valid surface are all different, so a row's position is found by its value.
                 let found =
-                    library.Find valid request
-                    |> Option.map (fun row -> List.findIndex ((=) row) surface.Rows)
+                    library.Answer valid request
+                    |> Option.map (fun answer -> Observed.position valid answer.Row, answer.Captures)
 
                 let expected =
-                    match RouteModel.find model (toRequest request) with
+                    match RouteModel.answer model (toRequest request) with
                     | RouteModel.ONone -> None
-                    | RouteModel.OSome row -> Some(List.findIndex ((=) row) model.rows)
+                    | RouteModel.OSome answer ->
+                        Some(List.findIndex ((=) answer.answering) model.rows, List.map ofCaptured answer.read_from)
 
-                tallyAnswer tally surface request expected
+                tallyAnswer tally surface request (Option.map fst expected)
 
                 if found <> expected then
-                    sprintf "%A: library row %A, oracle row %A, over %A" request found expected surface
+                    sprintf "%A: library %A, oracle %A, over %A" request found expected surface
     ]
 
 let private overDrawn (library: Library<int>) (tally: Tally) (seed: int) (count: int) : string list =
@@ -296,12 +311,12 @@ let private overPattern (pattern: Pattern) : string list =
             sprintf "the defects of %A" pattern
     ]
 
-let private none (disagreements: string list) =
+let none (disagreements: string list) =
     match disagreements with
     | [] -> ()
     | first :: _ -> failtestf "%d disagreement(s); the first: %s" disagreements.Length first
 
-let private seeds = [ 20261229; 4099; 73 ]
+let seeds = [ 20261229; 4099; 73 ]
 
 let private surfacesPerSeed = 6000
 
@@ -337,9 +352,9 @@ let private mustReach = [
 /// The library with a request's path folded before it is matched: an exact row then answers what it should not.
 let private foldingEveryPath = {
     shipped<int> with
-        Find =
+        Answer =
             fun valid request ->
-                Surface.find valid {
+                Surface.answer valid {
                     request with
                         Path = request.Path.ToLowerInvariant()
                 }

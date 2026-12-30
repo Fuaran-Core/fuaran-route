@@ -3,31 +3,17 @@ module RouteModel
 #nowarn "26" "40" "49" "64" "1182" "3220"
 open FStarCustard
 
+type http_method =
+  | MGet
+  | MHead
+  | MPost
+  | MPut
+  | MPatch
+  | MDelete
+  | MOptions
+
+
 type text = list<bigint>
-
-let rec len (xs : list<'a>) : bigint =
-  (match xs with
-   | [] -> (0I)
-   | (tmp :: rest) -> (Prims.op_Plus (1I) (len rest)))
-
-let rec append (xs : list<'a>) (ys : list<'a>) : list<'a> =
-  (match xs with
-   | [] -> ys
-   | (x :: rest) -> (x :: (append rest ys)))
-
-let rec take (n : bigint) (xs : list<bigint>) : list<bigint> =
-  (if (Prims.op_Less_Equals n (0I)) then [] else (match xs with
-                                                  | [] -> 
-                                                      []
-                                                  | (x :: rest) -> 
-                                                      (x :: (take (Prims.op_Minus n (1I)) rest))))
-
-let rec drop (n : bigint) (xs : list<bigint>) : list<bigint> =
-  (if (Prims.op_Less_Equals n (0I)) then xs else (match xs with
-                                                  | [] -> 
-                                                      []
-                                                  | (tmp :: rest) -> 
-                                                      (drop (Prims.op_Minus n (1I)) rest)))
 
 type capture =
   | CText
@@ -43,22 +29,73 @@ type segment =
 
 type pattern = list<segment>
 
-let is_upper (c : bigint) : bool =
-  ((Prims.op_Greater_Equals c (65I)) && (Prims.op_Less_Equals c (90I)))
+type matching = {
+  methods : list<http_method>;
+  path : list<segment>;
+}
 
-let is_lower (c : bigint) : bool =
-  ((Prims.op_Greater_Equals c (97I)) && (Prims.op_Less_Equals c (122I)))
+type kind =
+  | KContract of matching
+  | KSession of matching
+  | KPage of matching
+  | KAsset of matching
+  | KFallback
+  | KInbound of matching
+  | KRaw of matching
+
+
+type requirement<'a> =
+  | RPublic of list<bigint>
+  | RRequire of 'a
+
+
+type flood_limit = {
+  requests : bigint;
+  window : bigint;
+}
+
+type opt<'a> =
+  | ONone
+  | OSome of 'a
+
+
+type row<'a> = {
+  kind : kind;
+  requirement : requirement<'a>;
+  body_bytes : bigint;
+  flood : opt<flood_limit>;
+  development_only : bool;
+}
 
 let is_digit (c : bigint) : bool =
   ((Prims.op_Greater_Equals c (48I)) && (Prims.op_Less_Equals c (57I)))
 
-let fold (c : bigint) : bigint =
-  (if (is_upper c) then (Prims.op_Plus c (32I)) else c)
+let rec drop (n : bigint) (xs : list<bigint>) : list<bigint> =
+  (if (Prims.op_Less_Equals n (0I)) then xs else (match xs with
+                                                  | [] -> 
+                                                      []
+                                                  | (tmp :: rest) -> 
+                                                      (drop (Prims.op_Minus n (1I)) rest)))
+
+let rec split (s : list<bigint>) : list<list<bigint>> =
+  (match s with
+   | [] -> ([] :: [])
+   | (c :: rest) -> (if (c = (47I)) then ([] :: (split rest)) else (match (split rest) with
+                                                                    | [] -> 
+                                                                        ((c :: []) :: [])
+                                                                    | (x :: xs) -> 
+                                                                        ((c :: x) :: xs))))
 
 type case_rule =
   | Exact
   | IgnoreAsciiCase
 
+
+let is_upper (c : bigint) : bool =
+  ((Prims.op_Greater_Equals c (65I)) && (Prims.op_Less_Equals c (90I)))
+
+let fold (c : bigint) : bigint =
+  (if (is_upper c) then (Prims.op_Plus c (32I)) else c)
 
 let same_unit (r : case_rule) (a : bigint) (b : bigint) : bool =
   (match r with
@@ -71,22 +108,119 @@ let rec same_text (r : case_rule) (a : list<bigint>) (b : list<bigint>) : bool =
    | ((x :: a'), (y :: b')) -> ((same_unit r x y) && (same_text r a' b'))
    | tmp -> false)
 
-let reads_unit (k : capture) (c : bigint) : bool =
+type route_class =
+  | LApi
+  | LPage
+  | LAsset
+  | LInbound
+
+
+let rec len (xs : list<'a>) : bigint =
+  (match xs with
+   | [] -> (0I)
+   | (tmp :: rest) -> (Prims.op_Plus (1I) (len rest)))
+
+type surface<'a> = {
+  rows : list<row<'a>>;
+  reserved : list<list<segment>>;
+}
+
+let rec no_query (s : list<bigint>) : bool =
+  (match s with
+   | [] -> true
+   | (c :: rest) -> (((c <> (63I)) && (c <> (35I))) && (no_query rest)))
+
+let path_segments (p : list<bigint>) : opt<list<list<bigint>>> =
+  (match p with
+   | (u__iconst0 :: rest) when u__iconst0 = (47I) -> 
+       (if (no_query rest) then (OSome ((split rest))) else ONone)
+   | tmp -> ONone)
+
+let rec under (prefix : list<segment>) (segs : list<list<bigint>>) : bool =
+  (match (prefix, segs) with
+   | ([], tmp) -> true
+   | (((SLiteral (t)) :: prefix'), (s :: segs')) -> 
+       ((same_text IgnoreAsciiCase t s) && (under prefix' segs'))
+   | tmp -> false)
+
+let rec under_any (prefixes : list<list<segment>>) (segs : list<list<bigint>>) : bool =
+  (match prefixes with
+   | [] -> false
+   | (p :: rest) -> ((under p segs) || (under_any rest segs)))
+
+type captured = {
+  capture : list<bigint>;
+  value : list<bigint>;
+}
+
+type answered<'a> = {
+  answering : row<'a>;
+  read_from : list<captured>;
+}
+
+type request = {
+  verb : list<bigint>;
+  target : list<bigint>;
+}
+
+let rec first (p : ('a -> bool)) (xs : list<'a>) : opt<'a> =
+  (match xs with
+   | [] -> ONone
+   | (x :: rest) -> (if (p x) then (OSome (x)) else (first p rest)))
+
+let matching_of (k : kind) : opt<matching> =
   (match k with
-   | CText -> true
-   | CInteger -> (is_digit c)
-   | CIdentifier -> (((((is_digit c) || (is_upper c)) || (is_lower c)) || (c = (45I))) || (c = (95I))))
+   | (KContract (m)) -> (OSome (m))
+   | (KSession (m)) -> (OSome (m))
+   | (KPage (m)) -> (OSome (m))
+   | (KAsset (m)) -> (OSome (m))
+   | KFallback -> ONone
+   | (KInbound (m)) -> (OSome (m))
+   | (KRaw (m)) -> (OSome (m)))
 
-type opt<'a> =
-  | ONone
-  | OSome of 'a
+let method_text (m : http_method) : list<bigint> =
+  (match m with
+   | MGet -> ((71I) :: ((69I) :: ((84I) :: [])))
+   | MHead -> ((72I) :: ((69I) :: ((65I) :: ((68I) :: []))))
+   | MPost -> ((80I) :: ((79I) :: ((83I) :: ((84I) :: []))))
+   | MPut -> ((80I) :: ((85I) :: ((84I) :: [])))
+   | MPatch -> ((80I) :: ((65I) :: ((84I) :: ((67I) :: ((72I) :: [])))))
+   | MDelete -> ((68I) :: ((69I) :: ((76I) :: ((69I) :: ((84I) :: ((69I) :: []))))))
+   | MOptions -> ((79I) :: ((80I) :: ((84I) :: ((73I) :: ((79I) :: ((78I) :: ((83I) :: []))))))))
 
+let rec read_method_in (ms : list<http_method>) (s : list<bigint>) : opt<http_method> =
+  (match ms with
+   | [] -> ONone
+   | (m :: rest) -> (if ((method_text m) = s) then (OSome (m)) else (read_method_in rest s)))
+
+let read_method (s : list<bigint>) : opt<http_method> =
+  (read_method_in (MGet :: (MHead :: (MPost :: (MPut :: (MPatch :: (MDelete :: (MOptions :: []))))))) s)
+
+let rec has_method (m : http_method) (ms : list<http_method>) : bool =
+  (match ms with
+   | [] -> false
+   | (x :: rest) -> ((x = m) || (has_method m rest)))
+
+let takes_rest (segs : list<list<bigint>>) : bool =
+  (match segs with
+   | [] -> false
+   | ([] :: []) -> false
+   | tmp -> true)
 
 let rec strip (r : case_rule) (p : list<bigint>) (s : list<bigint>) : opt<list<bigint>> =
   (match (p, s) with
    | ([], tmp) -> (OSome (s))
    | ((x :: p'), (y :: s')) -> (if (same_unit r x y) then (strip r p' s') else ONone)
    | tmp -> ONone)
+
+let is_lower (c : bigint) : bool =
+  ((Prims.op_Greater_Equals c (97I)) && (Prims.op_Less_Equals c (122I)))
+
+let reads_unit (k : capture) (c : bigint) : bool =
+  (match k with
+   | CText -> true
+   | CInteger -> (is_digit c)
+   | CIdentifier -> (((((is_digit c) || (is_upper c)) || (is_lower c)) || (c = (45I))) || (c = (95I))))
 
 let rec reads_then (r : case_rule) (k : capture) (after : list<bigint>) (s : list<bigint>) : bool =
   (match s with
@@ -102,12 +236,6 @@ let segment_matches (r : case_rule) (g : segment) (s : list<bigint>) : bool =
         | ONone -> false)
    | (STrailing (tmp)) -> false)
 
-let takes_rest (segs : list<list<bigint>>) : bool =
-  (match segs with
-   | [] -> false
-   | ([] :: []) -> false
-   | tmp -> true)
-
 let rec pattern_matches (r : case_rule) (p : list<segment>) (segs : list<list<bigint>>) : bool =
   (match (p, segs) with
    | ([], []) -> true
@@ -118,6 +246,95 @@ let rec pattern_matches (r : case_rule) (p : list<segment>) (segs : list<list<bi
    | ((g :: p'), (s :: segs')) -> ((segment_matches r g s) && (pattern_matches r p' segs'))
    | tmp -> false)
 
+let case_rule_of (k : kind) : case_rule =
+  (match k with
+   | (KContract (tmp)) -> Exact
+   | (KSession (tmp)) -> Exact
+   | (KPage (tmp)) -> IgnoreAsciiCase
+   | (KAsset (tmp)) -> IgnoreAsciiCase
+   | KFallback -> IgnoreAsciiCase
+   | (KInbound (tmp)) -> Exact
+   | (KRaw (tmp)) -> Exact)
+
+let row_matches (q : request) (r : row<'a>) : bool =
+  (match (matching_of (r).kind) with
+   | ONone -> false
+   | (OSome (m)) -> (match ((read_method (q).verb), (path_segments (q).target)) with
+                     | ((OSome (v)), (OSome (segs))) -> 
+                         ((has_method v (m).methods) && (pattern_matches (case_rule_of (r).kind) (m).path segs))
+                     | tmp -> false))
+
+let fallback_may_answer (reserved : list<list<segment>>) (q : request) : bool =
+  (match ((read_method (q).verb), (path_segments (q).target)) with
+   | ((OSome (MGet)), (OSome (segs))) -> 
+       (not (under_any reserved segs))
+   | tmp -> false)
+
+let is_fallback (r : row<'a>) : bool =
+  (match (r).kind with
+   | KFallback -> true
+   | tmp -> false)
+
+let find (s : surface<'a>) (q : request) : opt<row<'a>> =
+  (match (first (row_matches q) (s).rows) with
+   | (OSome (r)) -> (OSome (r))
+   | ONone -> (if (fallback_may_answer (s).reserved q) then (first is_fallback (s).rows) else ONone))
+
+let rec append (xs : list<'a>) (ys : list<'a>) : list<'a> =
+  (match xs with
+   | [] -> ys
+   | (x :: rest) -> (x :: (append rest ys)))
+
+let rec path_of (segs : list<list<bigint>>) : list<bigint> =
+  (match segs with
+   | [] -> []
+   | (s :: rest) -> ((47I) :: (append s (path_of rest))))
+
+let rest_of (segs : list<list<bigint>>) : list<bigint> =
+  (match (path_of segs) with
+   | [] -> []
+   | (tmp :: rest) -> rest)
+
+let rec take (n : bigint) (xs : list<bigint>) : list<bigint> =
+  (if (Prims.op_Less_Equals n (0I)) then [] else (match xs with
+                                                  | [] -> 
+                                                      []
+                                                  | (x :: rest) -> 
+                                                      (x :: (take (Prims.op_Minus n (1I)) rest))))
+
+let between (before : list<bigint>) (after : list<bigint>) (s : list<bigint>) : list<bigint> =
+  (take (Prims.op_Minus (Prims.op_Minus (len s) (len before)) (len after)) (drop (len before) s))
+
+let rec captures (p : list<segment>) (segs : list<list<bigint>>) : list<captured> =
+  (match (p, segs) with
+   | (((STrailing (n)) :: tmp), tmp1) -> 
+       ({ captured.capture = n; value = (rest_of segs) } :: [])
+   | (((SCapture (before, n, tmp, after)) :: p'), (s :: segs')) -> 
+       ({ captured.capture = n; value = (between before after s) } :: (captures p' segs'))
+   | (((SLiteral (tmp)) :: p'), (tmp1 :: segs')) -> 
+       (captures p' segs')
+   | tmp -> [])
+
+let answer (s : surface<'a>) (q : request) : opt<answered<'a>> =
+  (match (find s q) with
+   | ONone -> ONone
+   | (OSome (r)) -> (OSome ({ answered.answering = r;
+                              read_from = (match ((matching_of (r).kind), (path_segments (q).target)) with
+                                           | ((OSome (m)), (OSome (segs))) -> 
+                                               (captures (m).path segs)
+                                           | tmp -> 
+                                               []) })))
+
+let class_of (k : kind) : route_class =
+  (match k with
+   | (KContract (tmp)) -> LApi
+   | (KSession (tmp)) -> LApi
+   | (KPage (tmp)) -> LPage
+   | (KAsset (tmp)) -> LAsset
+   | KFallback -> LPage
+   | (KInbound (tmp)) -> LInbound
+   | (KRaw (tmp)) -> LApi)
+
 let path_unit (c : bigint) : bool =
   (((c <> (47I)) && (c <> (63I))) && (c <> (35I)))
 
@@ -125,31 +342,6 @@ let rec path_units (s : list<bigint>) : bool =
   (match s with
    | [] -> true
    | (c :: rest) -> ((path_unit c) && (path_units rest)))
-
-let rec no_query (s : list<bigint>) : bool =
-  (match s with
-   | [] -> true
-   | (c :: rest) -> (((c <> (63I)) && (c <> (35I))) && (no_query rest)))
-
-let rec split (s : list<bigint>) : list<list<bigint>> =
-  (match s with
-   | [] -> ([] :: [])
-   | (c :: rest) -> (if (c = (47I)) then ([] :: (split rest)) else (match (split rest) with
-                                                                    | [] -> 
-                                                                        ((c :: []) :: [])
-                                                                    | (x :: xs) -> 
-                                                                        ((c :: x) :: xs))))
-
-let path_segments (p : list<bigint>) : opt<list<list<bigint>>> =
-  (match p with
-   | (u__iconst0 :: rest) when u__iconst0 = (47I) -> 
-       (if (no_query rest) then (OSome ((split rest))) else ONone)
-   | tmp -> ONone)
-
-let rec path_of (segs : list<list<bigint>>) : list<bigint> =
-  (match segs with
-   | [] -> []
-   | (s :: rest) -> ((47I) :: (append s (path_of rest))))
 
 let before_of (g : segment) : list<bigint> =
   (match g with
@@ -220,161 +412,15 @@ let rec pattern_overlap (r1 : case_rule) (p1 : list<segment>) (r2 : case_rule) (
                                              (OSome ((s :: rest)))))
    | tmp -> ONone)
 
-type http_method =
-  | MGet
-  | MHead
-  | MPost
-  | MPut
-  | MPatch
-  | MDelete
-  | MOptions
-
-
-let method_text (m : http_method) : list<bigint> =
-  (match m with
-   | MGet -> ((71I) :: ((69I) :: ((84I) :: [])))
-   | MHead -> ((72I) :: ((69I) :: ((65I) :: ((68I) :: []))))
-   | MPost -> ((80I) :: ((79I) :: ((83I) :: ((84I) :: []))))
-   | MPut -> ((80I) :: ((85I) :: ((84I) :: [])))
-   | MPatch -> ((80I) :: ((65I) :: ((84I) :: ((67I) :: ((72I) :: [])))))
-   | MDelete -> ((68I) :: ((69I) :: ((76I) :: ((69I) :: ((84I) :: ((69I) :: []))))))
-   | MOptions -> ((79I) :: ((80I) :: ((84I) :: ((73I) :: ((79I) :: ((78I) :: ((83I) :: []))))))))
-
-let rec read_method_in (ms : list<http_method>) (s : list<bigint>) : opt<http_method> =
-  (match ms with
-   | [] -> ONone
-   | (m :: rest) -> (if ((method_text m) = s) then (OSome (m)) else (read_method_in rest s)))
-
-let read_method (s : list<bigint>) : opt<http_method> =
-  (read_method_in (MGet :: (MHead :: (MPost :: (MPut :: (MPatch :: (MDelete :: (MOptions :: []))))))) s)
-
-let rec has_method (m : http_method) (ms : list<http_method>) : bool =
-  (match ms with
-   | [] -> false
-   | (x :: rest) -> ((x = m) || (has_method m rest)))
-
-type matching = {
-  methods : list<http_method>;
-  path : list<segment>;
-}
-
-type kind =
-  | KContract of matching
-  | KSession of matching
-  | KPage of matching
-  | KAsset of matching
-  | KFallback
-  | KInbound of matching
-  | KRaw of matching
-
-
-let matching_of (k : kind) : opt<matching> =
-  (match k with
-   | (KContract (m)) -> (OSome (m))
-   | (KSession (m)) -> (OSome (m))
-   | (KPage (m)) -> (OSome (m))
-   | (KAsset (m)) -> (OSome (m))
-   | KFallback -> ONone
-   | (KInbound (m)) -> (OSome (m))
-   | (KRaw (m)) -> (OSome (m)))
-
-let case_rule_of (k : kind) : case_rule =
-  (match k with
-   | (KContract (tmp)) -> Exact
-   | (KSession (tmp)) -> Exact
-   | (KPage (tmp)) -> IgnoreAsciiCase
-   | (KAsset (tmp)) -> IgnoreAsciiCase
-   | KFallback -> IgnoreAsciiCase
-   | (KInbound (tmp)) -> Exact
-   | (KRaw (tmp)) -> Exact)
-
-type route_class =
-  | LApi
-  | LPage
-  | LAsset
-  | LInbound
-
-
-let class_of (k : kind) : route_class =
-  (match k with
-   | (KContract (tmp)) -> LApi
-   | (KSession (tmp)) -> LApi
-   | (KPage (tmp)) -> LPage
-   | (KAsset (tmp)) -> LAsset
-   | KFallback -> LPage
-   | (KInbound (tmp)) -> LInbound
-   | (KRaw (tmp)) -> LApi)
-
-type request = {
-  verb : list<bigint>;
-  target : list<bigint>;
-}
-
-type requirement<'a> =
-  | RPublic of list<bigint>
-  | RRequire of 'a
-
-
-type row<'a> = {
-  kind : kind;
-  requirement : requirement<'a>;
-}
-
-let row_matches (q : request) (r : row<'a>) : bool =
-  (match (matching_of (r).kind) with
-   | ONone -> false
-   | (OSome (m)) -> (match ((read_method (q).verb), (path_segments (q).target)) with
-                     | ((OSome (v)), (OSome (segs))) -> 
-                         ((has_method v (m).methods) && (pattern_matches (case_rule_of (r).kind) (m).path segs))
-                     | tmp -> false))
-
-let is_fallback (r : row<'a>) : bool =
-  (match (r).kind with
-   | KFallback -> true
-   | tmp -> false)
-
 let is_raw (r : row<'a>) : bool =
   (match (r).kind with
    | (KRaw (tmp)) -> true
    | tmp -> false)
 
-let rec first (p : ('a -> bool)) (xs : list<'a>) : opt<'a> =
-  (match xs with
-   | [] -> ONone
-   | (x :: rest) -> (if (p x) then (OSome (x)) else (first p rest)))
-
 let rec count (p : ('a -> bool)) (xs : list<'a>) : bigint =
   (match xs with
    | [] -> (0I)
    | (x :: rest) -> (Prims.op_Plus (if (p x) then (1I) else (0I)) (count p rest)))
-
-let rec under (prefix : list<segment>) (segs : list<list<bigint>>) : bool =
-  (match (prefix, segs) with
-   | ([], tmp) -> true
-   | (((SLiteral (t)) :: prefix'), (s :: segs')) -> 
-       ((same_text IgnoreAsciiCase t s) && (under prefix' segs'))
-   | tmp -> false)
-
-let rec under_any (prefixes : list<list<segment>>) (segs : list<list<bigint>>) : bool =
-  (match prefixes with
-   | [] -> false
-   | (p :: rest) -> ((under p segs) || (under_any rest segs)))
-
-let fallback_may_answer (reserved : list<list<segment>>) (q : request) : bool =
-  (match ((read_method (q).verb), (path_segments (q).target)) with
-   | ((OSome (MGet)), (OSome (segs))) -> 
-       (not (under_any reserved segs))
-   | tmp -> false)
-
-type surface<'a> = {
-  rows : list<row<'a>>;
-  reserved : list<list<segment>>;
-}
-
-let find (s : surface<'a>) (q : request) : opt<row<'a>> =
-  (match (first (row_matches q) (s).rows) with
-   | (OSome (r)) -> (OSome (r))
-   | ONone -> (if (fallback_may_answer (s).reserved q) then (first is_fallback (s).rows) else ONone))
 
 type defect =
   | DNoSegment

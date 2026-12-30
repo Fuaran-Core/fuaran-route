@@ -51,6 +51,10 @@ $hostFilters = @(
         Failure = 'the oracle host (Proofs.Oracle) is RED — the extracted RouteModel oracle and Fuaran.Route disagree over the corpus or over drawn surfaces and requests, or a perturbed library passed'
     }
     @{
+        Filter  = 'Proofs.Decision'
+        Failure = 'the oracle host (Proofs.Decision) is RED — the extracted DecisionModel oracle and Fuaran.Route disagree over the corpus or over drawn decisions, or a perturbed library passed'
+    }
+    @{
         Filter  = 'Proofs.Ladder'
         Failure = 'the claims ladder (Proofs.Ladder) is RED — proofs.json and this tree disagree; the failing row is named above'
     }

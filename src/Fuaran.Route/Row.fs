@@ -119,6 +119,18 @@ module Kind =
         | Kind.Inbound _
         | Kind.Raw _ -> CaseRule.Exact
 
+[<RequireQualifiedAccess>]
+module RouteClass =
+
+    /// Whether a row of this class calls for the cross-site check when it answers this method.
+    let checksCrossSite (routeClass: RouteClass) (method: Method) : bool =
+        match routeClass, method with
+        | RouteClass.Inbound, _
+        | _, Method.Options -> false
+        | RouteClass.Api, _ -> true
+        | (RouteClass.Page | RouteClass.Asset), (Method.Get | Method.Head) -> false
+        | (RouteClass.Page | RouteClass.Asset), _ -> true
+
 /// What a caller must satisfy. There is no default: a row that anyone may call says so, and says why.
 [<RequireQualifiedAccess>]
 type Requirement<'requirement> =

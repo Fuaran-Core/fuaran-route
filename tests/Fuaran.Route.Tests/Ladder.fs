@@ -63,13 +63,17 @@ let private caseNames = agrees :: List.map (fst >> refusedName) mutations
 
 /// The names of the cases a family holds.
 let private casesOf (family: string) : string list option =
-    match family with
-    | "Proofs.Oracle" ->
-        Differential.tests
+    let namesOf (tests: Test) =
+        tests
         |> Test.toTestCodeList
         |> List.ofSeq
         |> List.map (fun test -> List.last test.name)
         |> Some
+
+    match family with
+    | "Decision" -> namesOf DecisionTests.tests
+    | "Proofs.Oracle" -> namesOf Differential.tests
+    | "Proofs.Decision" -> namesOf DecisionDifferential.tests
     | "Proofs.Ladder" -> Some caseNames
     | _ -> None
 

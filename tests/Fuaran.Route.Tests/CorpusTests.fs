@@ -7,15 +7,23 @@ module Fuaran.Route.Tests.CorpusTests
 open Expecto
 open Fuaran.Route
 
-let private validated (surface: Surface<'requirement>) =
+let validated (surface: Surface<'requirement>) =
     match Surface.validate RawRows.Allowed surface with
     | Ok valid -> valid
     | Error refusals -> failtestf "the surface is refused: %A" refusals
 
-/// The position of the row that answers. The rows of a valid surface are all different.
+/// The position of the row that answers.
 let answer (valid: ValidatedSurface<'requirement>) (request: Request) : int option =
-    Surface.find valid request
-    |> Option.map (fun row -> List.findIndex ((=) row) valid.Surface.Rows)
+    Surface.find valid request |> Option.map (Observed.position valid)
+
+/// The name the corpus gives a stage.
+let private nameOf (call: Observed.Call<'principal, 'scope, 'requirement>) =
+    match call with
+    | Observed.Call.Identify -> "identify"
+    | Observed.Call.IsCrossSite -> "crossSite"
+    | Observed.Call.Narrow _ -> "narrow"
+    | Observed.Call.Admit _ -> "admit"
+    | Observed.Call.IsWithinFloodLimit _ -> "flood"
 
 let tests =
     testList "Corpus" [
@@ -42,5 +50,28 @@ let tests =
                     match Surface.validate vector.RawRows vector.Surface with
                     | Ok _ -> Expect.isEmpty vector.Refusals "the surface is valid"
                     | Error refusals -> Expect.equal refusals vector.Refusals "the full list, in order")
+        ]
+        testList "heads" [
+            for vector in Corpus.heads.Value ->
+                testCase vector.Name (fun () ->
+                    let valid = validated vector.Surface
+
+                    for request, expected in vector.Requests do
+                        Expect.equal
+                            (Decision.head vector.Rules valid request |> Result.map (Observed.matched valid))
+                            expected
+                            (sprintf "%A" request))
+        ]
+        testList "decisions" [
+            for vector in Corpus.decisions.Value ->
+                testCase vector.Name (fun () ->
+                    let valid = validated vector.Surface
+
+                    let verdict, calls =
+                        Observed.observe valid vector.Stages (fun stages ->
+                            Decision.decide vector.Rules valid stages vector.Request)
+
+                    Expect.equal verdict vector.Verdict "the verdict"
+                    Expect.equal (List.map nameOf calls) vector.Calls "the stages asked, in order")
         ]
     ]

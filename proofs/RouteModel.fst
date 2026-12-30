@@ -180,6 +180,32 @@ let rec path_of (segs: list text) : Tot text (decreases segs) =
   | [] -> []
   | s :: rest -> 47 :: append s (path_of rest)
 
+(* ---- what the captures read ----------------------------------------------------------------------- *)
+
+type captured = {
+  capture: text;
+  value: text;
+}
+
+/// What lies between the text before and the text after.
+let between (before: text) (after: text) (s: text) : Tot text =
+  take (len s - len before - len after) (drop (len before) s)
+
+/// The rest of the path as it was written: its segments with `/` between them.
+let rest_of (segs: list text) : Tot text =
+  match path_of segs with
+  | [] -> []
+  | _ :: rest -> rest
+
+/// The value of each capture of a pattern, in order, for segments the pattern matches.
+let rec captures (p: pattern) (segs: list text) : Tot (list captured) (decreases p) =
+  match p, segs with
+  | STrailing n :: _, _ -> [{ capture = n; value = rest_of segs }]
+  | SCapture before n _ after :: p', s :: segs' ->
+    { capture = n; value = between before after s } :: captures p' segs'
+  | SLiteral _ :: p', _ :: segs' -> captures p' segs'
+  | _ -> []
+
 (* ---- the overlap check ---------------------------------------------------------------------------- *)
 
 let before_of (g: segment) : Tot text =
@@ -344,10 +370,19 @@ type requirement (a: Type0) =
   | RPublic : reason: text -> requirement a
   | RRequire : what: a -> requirement a
 
-/// A row. Its limits and exposure decide nothing about which row answers, so the model leaves them out.
+type flood_limit = {
+  requests: int;
+  window: int;
+}
+
+/// A row. Its limits and exposure decide nothing about which row answers; the request decision reads the three
+/// that stand here.
 type row (a: Type0) = {
   kind: kind;
   requirement: requirement a;
+  body_bytes: int;
+  flood: opt flood_limit;
+  development_only: bool;
 }
 
 type surface (a: Type0) = {
@@ -415,6 +450,24 @@ let find (#a: Type0) (s: surface a) (q: request) : Tot (opt (row a)) =
   match first (row_matches q) s.rows with
   | OSome r -> OSome r
   | ONone -> if fallback_may_answer s.reserved q then first is_fallback s.rows else ONone
+
+type answered (a: Type0) = {
+  answering: row a;
+  read_from: list captured;
+}
+
+/// The row that answers a request, with what its captures read. The row is `find`'s.
+let answer (#a: Type0) (s: surface a) (q: request) : Tot (opt (answered a)) =
+  match find s q with
+  | ONone -> ONone
+  | OSome r ->
+    OSome ({
+      answering = r;
+      read_from =
+        (match matching_of r.kind, path_segments q.target with
+         | OSome m, OSome segs -> captures m.path segs
+         | _ -> [])
+    })
 
 (* ---- validation ----------------------------------------------------------------------------------- *)
 

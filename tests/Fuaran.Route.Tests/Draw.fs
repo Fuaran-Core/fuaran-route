@@ -258,3 +258,193 @@ let patternText (rng: Random) : string =
             for _ in 0 .. rng.Next 7 do
                 oneOf rng parts
         ]
+
+(* ---- decisions ---- *)
+
+/// A drawn surface with the limits and the exposure of its rows drawn too, and more of its rows public.
+let decidedSurface (rng: Random) : Surface<int> =
+    let drawn = surface rng
+
+    {
+        drawn with
+            Rows = [
+                for row in drawn.Rows ->
+                    {
+                        row with
+                            Requirement =
+                                if onceIn rng 4 then
+                                    Requirement.Public "open to all"
+                                else
+                                    row.Requirement
+                            Limits = {
+                                row.Limits with
+                                    BodyBytes = oneOf rng [ 0UL; 0UL; 10UL ]
+                                    Flood =
+                                        oneOf rng [
+                                            None
+                                            Some {
+                                                Requests = uint32 (rng.Next 5)
+                                                WindowSeconds = 60u
+                                            }
+                                        ]
+                            }
+                            Exposure = {
+                                row.Exposure with
+                                    DevelopmentOnly = onceIn rng 5
+                            }
+                    }
+            ]
+    }
+
+let headRules (rng: Random) : HeadRules =
+    let limit () : HeaderLimit = {
+        Fields = uint32 (rng.Next(2, 5))
+        Characters = uint32 (rng.Next(18, 26))
+    }
+
+    {
+        Hosts = if onceIn rng 20 then [] else [ "app.example"; "[::1]:80" ]
+        Headers = {
+            Api = limit ()
+            Page = limit ()
+            Asset = limit ()
+            Inbound = limit ()
+        }
+        DevelopmentBuild = onceIn rng 3
+    }
+
+/// Texts a target is refused for, or nearly.
+let private hostile = [
+    "%2F"
+    "%2f"
+    "/../"
+    "/./"
+    "/%2E%2e/"
+    "/.%2E"
+    "\\"
+    "%5C"
+    "%5c"
+    "\000"
+    "%00"
+    "%C0%AF"
+    "%c1%81"
+    "%E0%80%AF"
+    "%F0%80%80%AF"
+    "%F8%80%80%80%AF"
+    "%FC%80%80%80%80%AF"
+    "%"
+    "%2"
+    "%zz"
+    "%252F"
+    "%C2%80"
+    "%E0%A0%80"
+    "..."
+    "%2E%2E%2E"
+]
+
+let private insert (rng: Random) (piece: string) (text: string) =
+    text.Insert(rng.Next(0, text.Length + 1), piece)
+
+/// A text with one of its ASCII characters percent-encoded.
+let private escapeOne (rng: Random) (text: string) =
+    match rng.Next(0, text.Length + 1) with
+    | at when at < text.Length && text.[at] < '\128' && text.[at] <> '/' ->
+        text.Remove(at, 1).Insert(at, sprintf "%%%02X" (int text.[at]))
+    | _ -> text
+
+let private header (rng: Random) : HeaderField =
+    oneOf rng [
+        {
+            Field = "Content-Length"
+            Content = "0"
+        }
+        {
+            Field = "content-length"
+            Content = "7"
+        }
+        {
+            Field = "Content-Length"
+            Content = ""
+        }
+        {
+            Field = "Transfer-Encoding"
+            Content = "chunked"
+        }
+        {
+            Field = "Host"
+            Content = "app.example"
+        }
+        { Field = "Accept"; Content = "*/*" }
+        { Field = "Accept"; Content = "*/*" }
+        {
+            Field = "X"
+            Content = String('x', rng.Next(12, 27))
+        }
+    ]
+
+/// The requests drawn for a surface, as a server receives them.
+let requestHeads (rng: Random) (surface: Surface<int>) : RequestHead list = [
+    for request in requests rng surface do
+        let path =
+            match rng.Next 5 with
+            | 0 -> insert rng (oneOf rng hostile) request.Path
+            | 1 -> escapeOne rng request.Path
+            | _ -> request.Path
+
+        {
+            Method = request.Method
+            Target =
+                if onceIn rng 6 then
+                    path + "?" + oneOf rng [ ""; "a=1&a=2"; "a=%2F..%5C"; "a=%00"; "a=%C0%AF"; "%" ]
+                elif onceIn rng 40 then
+                    "http://app.example" + path
+                else
+                    path
+            Headers = [
+                if not (onceIn rng 25) then
+                    {
+                        Field = oneOf rng [ "Host"; "host" ]
+                        Content =
+                            oneOf rng [ "app.example"; "APP.example"; "app.example"; "[::1]:80"; "app.example:80" ]
+                    }
+
+                for _ in 1 .. rng.Next 4 do
+                    if onceIn rng 2 then
+                        header rng
+            ]
+            UnannouncedBody = onceIn rng 25
+        }
+]
+
+/// What the stages answer, drawn. A scope is drawn for each principal and row, so that a decision that narrowed for
+/// another row, or admitted under another scope, is seen.
+let stages (rng: Random) : Stages<string, int, int> =
+    let identity =
+        oneOf rng [
+            Identity.Identified "ann"
+            Identity.Identified "ann"
+            Identity.Identified "bob"
+            Identity.Anonymous
+            Identity.Refused
+        ]
+
+    let isCrossSite = onceIn rng 4
+    let salt = rng.Next 1000
+
+    let admittance =
+        oneOf rng [
+            Admittance.Admitted
+            Admittance.Admitted
+            Admittance.NeedsApproval
+            Admittance.Refused
+        ]
+
+    let isWithin = not (onceIn rng 4)
+
+    {
+        Identify = fun _ -> async.Return identity
+        IsCrossSite = fun _ -> async.Return isCrossSite
+        Narrow = fun principal row -> async.Return(hash (principal, row, salt))
+        Admit = fun _ _ _ -> async.Return admittance
+        IsWithinFloodLimit = fun _ _ _ _ -> async.Return isWithin
+    }

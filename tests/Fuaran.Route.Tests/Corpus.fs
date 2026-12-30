@@ -30,6 +30,10 @@ let private tryProperty (name: string) (e: JsonElement) : JsonElement option =
     | true, value -> Some value
     | _ -> None
 
+/// A flag that is false where it is left out.
+let private isTrue (name: string) (e: JsonElement) : bool =
+    tryProperty name e |> Option.exists _.GetBoolean()
+
 let private segment (e: JsonElement) : Segment =
     match tryProperty "literal" e, tryProperty "trailing" e with
     | Some literal, _ -> Segment.Literal(literal.GetString())
@@ -98,11 +102,27 @@ let private readRow (e: JsonElement) : Row<string> =
 
     let requirement = e.GetProperty "requirement"
 
-    row
-        kind
-        (match tryProperty "public" requirement with
-         | Some reason -> Requirement.Public(reason.GetString())
-         | None -> Requirement.Required(text "required" requirement))
+    {
+        row
+            kind
+            (match tryProperty "public" requirement with
+             | Some reason -> Requirement.Public(reason.GetString())
+             | None -> Requirement.Required(text "required" requirement)) with
+            Limits = {
+                limits with
+                    BodyBytes = tryProperty "bodyBytes" e |> Option.map _.GetUInt64() |> Option.defaultValue 0UL
+                    Flood =
+                        tryProperty "flood" e
+                        |> Option.map (fun flood -> {
+                            Requests = flood.GetProperty("requests").GetUInt32()
+                            WindowSeconds = flood.GetProperty("windowSeconds").GetUInt32()
+                        })
+            }
+            Exposure = {
+                exposure with
+                    DevelopmentOnly = isTrue "developmentOnly" e
+            }
+    }
 
 let private surface (e: JsonElement) : Surface<string> = {
     Rows = items "rows" e |> List.map readRow
@@ -236,4 +256,196 @@ let refusals: Lazy<RefusalVector list> =
                  | other -> failwithf "no raw-row condition %s" other
              Surface = surface (e.GetProperty "surface")
              Refusals = items "refusals" e |> List.map refusal
+         }))
+
+let private headRules (e: JsonElement) : HeadRules =
+    let limitOf (routeClass: string) : HeaderLimit =
+        let limit = e.GetProperty("headers").GetProperty routeClass
+
+        {
+            Fields = limit.GetProperty("fields").GetUInt32()
+            Characters = limit.GetProperty("characters").GetUInt32()
+        }
+
+    {
+        Hosts = items "hosts" e |> List.map _.GetString()
+        Headers = {
+            Api = limitOf "api"
+            Page = limitOf "page"
+            Asset = limitOf "asset"
+            Inbound = limitOf "inbound"
+        }
+        DevelopmentBuild = isTrue "developmentBuild" e
+    }
+
+/// A request; one whose headers are left out has the one that names the host most surfaces here are for.
+let private requestHead (e: JsonElement) : RequestHead = {
+    Method = text "method" e
+    Target = text "target" e
+    Headers =
+        match tryProperty "headers" e with
+        | None -> [
+            {
+                Field = "Host"
+                Content = "app.example"
+            }
+          ]
+        | Some headers ->
+            headers.EnumerateArray()
+            |> Seq.map (fun header -> {
+                Field = header.[0].GetString()
+                Content = header.[1].GetString()
+            })
+            |> List.ofSeq
+    UnannouncedBody = isTrue "unannouncedBody" e
+}
+
+let private refused (e: JsonElement) : Refused = {
+    Reason =
+        match text "refused" e with
+        | "notOriginForm" -> Reason.NotOriginForm
+        | "encodedSlash" -> Reason.EncodedSlash
+        | "dotSegment" -> Reason.DotSegment
+        | "backslash" -> Reason.Backslash
+        | "nul" -> Reason.Nul
+        | "overlongEncoding" -> Reason.OverlongEncoding
+        | "malformedEncoding" -> Reason.MalformedEncoding
+        | "hostNotDeclared" -> Reason.HostNotDeclared
+        | "noRow" -> Reason.NoRow
+        | "methodNotAnswered" -> Reason.MethodNotAnswered
+        | "bodyNotTaken" -> Reason.BodyNotTaken
+        | "tooManyHeaders" -> Reason.TooManyHeaders
+        | "headerTooLarge" -> Reason.HeaderTooLarge
+        | "credentialRefused" -> Reason.CredentialRefused
+        | "notIdentified" -> Reason.NotIdentified
+        | "crossSite" -> Reason.CrossSite
+        | "notAdmitted" -> Reason.NotAdmitted
+        | "floodLimitReached" -> Reason.FloodLimitReached
+        | other -> failwithf "no reason %s" other
+    Told =
+        match text "told" e with
+        | "badRequest" -> Told.BadRequest
+        | "notFound" -> Told.NotFound
+        | "methodNotAllowed" ->
+            items "allowed" e
+            |> List.map (_.GetString() >> Method.read >> Option.get)
+            |> Set.ofList
+            |> Told.MethodNotAllowed
+        | "bodyTooLarge" -> Told.BodyTooLarge
+        | "headersTooLarge" -> Told.HeadersTooLarge
+        | "signIn" -> Told.SignIn
+        | "forbidden" -> Told.Forbidden
+        | "tooManyRequests" -> Told.TooManyRequests
+        | other -> failwithf "nothing told is %s" other
+}
+
+let private matched (e: JsonElement) : Observed.Matched = {
+    Row = e.GetProperty("row").GetInt32()
+    Captures =
+        items "captures" e
+        |> List.map (fun capture -> {
+            Name = capture.[0].GetString()
+            Value = capture.[1].GetString()
+        })
+}
+
+type HeadVector = {
+    Name: string
+    Surface: Surface<string>
+    Rules: HeadRules
+    /// Each request, with the row that answers it or why it is refused.
+    Requests: (RequestHead * Result<Observed.Matched, Refused>) list
+}
+
+let heads: Lazy<HeadVector list> =
+    lazy
+        (vectors "heads.json"
+         |> List.map (fun e -> {
+             Name = text "name" e
+             Surface = surface (e.GetProperty "surface")
+             Rules = headRules (e.GetProperty "rules")
+             Requests =
+                 items "requests" e
+                 |> List.map (fun r ->
+                     requestHead r,
+                     match tryProperty "refused" r with
+                     | Some _ -> Error(refused r)
+                     | None -> Ok(matched r))
+         }))
+
+type DecisionVector = {
+    Name: string
+    Surface: Surface<string>
+    Rules: HeadRules
+    Request: RequestHead
+    Stages: Stages<string, string, string>
+    /// The stages that are asked, by name, in order.
+    Calls: string list
+    Verdict: Observed.Answered<string, string, string>
+}
+
+/// Stages that answer what a vector says. One it leaves out raises when it is asked.
+let private stages (e: JsonElement) : Stages<string, string, string> =
+    let answer (name: string) (read: JsonElement -> 'answer) : Async<'answer> = async {
+        match tryProperty name e with
+        | Some value -> return read value
+        | None -> return failwithf "the stage %s was asked" name
+    }
+
+    {
+        Identify =
+            fun _ ->
+                answer "identify" (fun value ->
+                    if value.ValueKind = JsonValueKind.Object then
+                        Identity.Identified(text "principal" value)
+                    else
+                        match value.GetString() with
+                        | "anonymous" -> Identity.Anonymous
+                        | "refused" -> Identity.Refused
+                        | other -> failwithf "no identity %s" other)
+        IsCrossSite = fun _ -> answer "crossSite" _.GetBoolean()
+        Narrow = fun _ _ -> answer "narrow" _.GetString()
+        Admit =
+            fun _ _ _ ->
+                answer "admit" (fun value ->
+                    match value.GetString() with
+                    | "admitted" -> Admittance.Admitted
+                    | "needsApproval" -> Admittance.NeedsApproval
+                    | "refused" -> Admittance.Refused
+                    | other -> failwithf "no admittance %s" other)
+        IsWithinFloodLimit = fun _ _ _ _ -> answer "withinFloodLimit" _.GetBoolean()
+    }
+
+let private verdict (e: JsonElement) : Observed.Answered<string, string, string> =
+    match tryProperty "serve" e, tryProperty "needsApproval" e with
+    | Some served, _ ->
+        let caller = served.GetProperty "caller"
+
+        Observed.Answered.Serve(
+            (if caller.ValueKind = JsonValueKind.Object then
+                 Caller.Identified(text "principal" caller, text "scope" caller)
+             else
+                 Caller.Anonymous),
+            matched served
+        )
+    | _, Some waiting ->
+        Observed.Answered.NeedsApproval(
+            text "principal" waiting,
+            text "scope" waiting,
+            text "requirement" waiting,
+            matched waiting
+        )
+    | _ -> Observed.Answered.Refused(refused e)
+
+let decisions: Lazy<DecisionVector list> =
+    lazy
+        (vectors "decisions.json"
+         |> List.map (fun e -> {
+             Name = text "name" e
+             Surface = surface (e.GetProperty "surface")
+             Rules = headRules (e.GetProperty "rules")
+             Request = requestHead (e.GetProperty "request")
+             Stages = stages (e.GetProperty "stages")
+             Calls = items "calls" e |> List.map _.GetString()
+             Verdict = verdict (e.GetProperty "verdict")
          }))

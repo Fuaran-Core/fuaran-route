@@ -4,8 +4,12 @@
 namespace Fuaran.Route
 
 /// A request, as far as a match reads it: the method and the path. The path is taken as given. It is not decoded
-/// or normalised here, and it carries no query.
+/// or normalised here, and it carries no query. `Decision.head` is given a request as a server received it instead.
 type Request = { Method: string; Path: string }
+
+/// What a capture of a row's pattern read. The value is the path's own text: it is not decoded, so it may still hold
+/// percent-encoding.
+type Captured = { Name: string; Value: string }
 
 module internal Path =
 
@@ -43,17 +47,23 @@ module internal Matching =
     let sameText (rule: CaseRule) (a: string) (b: string) : bool =
         a.Length = b.Length && stands rule a b 0
 
-    let segmentMatches (rule: CaseRule) (segment: Segment) (text: string) : bool =
+    /// What a segment of a pattern reads of a segment of a path, or `None` when it does not match.
+    let private readSegment (rule: CaseRule) (segment: Segment) (text: string) : Captured list option =
         match segment with
-        | Segment.Literal literal -> sameText rule literal text
-        | Segment.Capture(before, _, reads, after) ->
+        | Segment.Literal literal -> if sameText rule literal text then Some [] else None
+        | Segment.Capture(before, name, reads, after) ->
             let stop = text.Length - after.Length
 
-            stop > before.Length
-            && stands rule before text 0
-            && stands rule after text stop
-            && String.forall (Pattern.reads reads) (text.Substring(before.Length, stop - before.Length))
-        | Segment.Trailing _ -> false
+            if stop > before.Length && stands rule before text 0 && stands rule after text stop then
+                let value = text.Substring(before.Length, stop - before.Length)
+
+                if String.forall (Pattern.reads reads) value then
+                    Some [ { Name = name; Value = value } ]
+                else
+                    None
+            else
+                None
+        | Segment.Trailing _ -> None
 
     /// What a trailing capture takes: one segment or more, and not one empty segment alone.
     let private takesRest (segments: string list) =
@@ -62,13 +72,21 @@ module internal Matching =
         | [ "" ] -> false
         | _ -> true
 
-    let rec patternMatches (rule: CaseRule) (pattern: Pattern) (segments: string list) : bool =
+    /// What a pattern's captures read of a path, in the order of the pattern, or `None` when it does not match.
+    let rec read (rule: CaseRule) (pattern: Pattern) (segments: string list) : Captured list option =
         match pattern, segments with
-        | [], [] -> true
-        | [ Segment.Trailing _ ], _ -> takesRest segments
+        | [], [] -> Some []
+        | [ Segment.Trailing name ], _ when takesRest segments ->
+            Some [
+                {
+                    Name = name
+                    Value = String.concat "/" segments
+                }
+            ]
         | segment :: pattern, text :: segments ->
-            segmentMatches rule segment text && patternMatches rule pattern segments
-        | _ -> false
+            readSegment rule segment text
+            |> Option.bind (fun first -> read rule pattern segments |> Option.map (fun rest -> first @ rest))
+        | _ -> None
 
     let private around (segment: Segment) =
         match segment with
@@ -104,7 +122,8 @@ module internal Matching =
         let before2, after2 = around segment2
 
         let both text =
-            segmentMatches rule1 segment1 text && segmentMatches rule2 segment2 text
+            (readSegment rule1 segment1 text).IsSome
+            && (readSegment rule2 segment2 text).IsSome
 
         // The segment that compares exactly has the last word on a character both of them name.
         let candidateOf =

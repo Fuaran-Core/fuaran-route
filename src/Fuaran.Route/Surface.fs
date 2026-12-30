@@ -61,6 +61,13 @@ type ValidatedSurface<'requirement> internal (surface: Surface<'requirement>) =
     /// How many of its rows are raw.
     member _.RawRowCount = rawRows
 
+/// The row that answers a request, with what the captures of its pattern read, in the pattern's order. The fallback
+/// has no captures.
+type Answer<'requirement> = {
+    Row: Row<'requirement>
+    Captures: Captured list
+}
+
 /// Validate a surface, and find the row that answers a request.
 [<RequireQualifiedAccess>]
 module Surface =
@@ -131,7 +138,8 @@ module Surface =
         | Segment.Literal literal -> Matching.sameText CaseRule.IgnoreAsciiCase literal text
         | _ -> false
 
-    let private isUnder (segments: string list) (prefix: Pattern) =
+    /// Whether a path is under a reserved prefix.
+    let internal isUnder (segments: string list) (prefix: Pattern) : bool =
         prefix.Length <= segments.Length
         && List.forall2 isLiteral (List.take prefix.Length segments) prefix
 
@@ -185,23 +193,38 @@ module Surface =
         | [] -> Ok(ValidatedSurface surface)
         | found -> Error found
 
-    let private rowMatches (method: Method) (segments: string list) (row: Row<'requirement>) =
+    let private readBy (method: Method) (segments: string list) (row: Row<'requirement>) =
         match Kind.matching row.Kind with
-        | Some matching ->
-            Set.contains method matching.Methods
-            && Matching.patternMatches (Kind.caseRule row.Kind) matching.Pattern segments
-        | None -> false
+        | Some matching when Set.contains method matching.Methods ->
+            Matching.read (Kind.caseRule row.Kind) matching.Pattern segments
+            |> Option.map (fun captures -> { Row = row; Captures = captures })
+        | _ -> None
 
-    /// The row that answers a request, or none: the row that matches it; or the fallback, when no row matches, the
-    /// method is GET and the path is outside every reserved prefix. The order of the rows does not change the answer.
-    let find (validated: ValidatedSurface<'requirement>) (request: Request) : Row<'requirement> option =
+    /// The answer over the rows that `exists` holds of. A valid surface with rows left out is a valid surface.
+    let internal answerAmong
+        (exists: Row<'requirement> -> bool)
+        (validated: ValidatedSurface<'requirement>)
+        (request: Request)
+        : Answer<'requirement> option =
         let surface = validated.Surface
 
         match Method.read request.Method, Path.segments request.Path with
         | Some method, Some segments ->
-            match List.tryFind (rowMatches method segments) surface.Rows with
-            | Some row -> Some row
+            match List.tryPick (fun row -> if exists row then readBy method segments row else None) surface.Rows with
+            | Some answer -> Some answer
             | None when method.IsGet && not (List.exists (isUnder segments) surface.ReservedPrefixes) ->
-                List.tryFind _.Kind.IsFallback surface.Rows
+                surface.Rows
+                |> List.tryFind (fun row -> row.Kind.IsFallback && exists row)
+                |> Option.map (fun row -> { Row = row; Captures = [] })
             | None -> None
         | _ -> None
+
+    /// The row that answers a request with what its captures read, or none: the row that matches it; or the fallback,
+    /// when no row matches, the method is GET and the path is outside every reserved prefix. The order of the rows
+    /// does not change the answer.
+    let answer (validated: ValidatedSurface<'requirement>) (request: Request) : Answer<'requirement> option =
+        answerAmong (fun _ -> true) validated request
+
+    /// The row that answers a request, as `answer` finds it, or none.
+    let find (validated: ValidatedSurface<'requirement>) (request: Request) : Row<'requirement> option =
+        answer validated request |> Option.map _.Row

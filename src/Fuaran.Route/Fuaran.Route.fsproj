@@ -5,7 +5,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <IsPackable>true</IsPackable>
     <PackageId>Fuaran.Route</PackageId>
-    <Description>Every route an application serves as one row of a table held as data: a closed pattern language, a mandatory requirement on each row, and validation that refuses a table in which two rows can match one request. Row order means nothing, and that is proved. FSharp.Core only.</Description>
+    <Description>Every route an application serves as one row of a table held as data: a closed pattern language, a mandatory requirement on each row, validation that refuses a table in which two rows can match one request, and a decision no handler can be reached without. Row order means nothing and nothing is served without admission, and both are proved. FSharp.Core only.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>fsharp;fuaran;routing;route-table;authorization</PackageTags>
   </PropertyGroup>
@@ -17,6 +17,8 @@
     <Compile Include="Row.fs" />
     <Compile Include="Matching.fs" />
     <Compile Include="Surface.fs" />
+    <Compile Include="Head.fs" />
+    <Compile Include="Decision.fs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="FSharp.Core" />

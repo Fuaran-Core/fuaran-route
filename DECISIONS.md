@@ -33,7 +33,8 @@ needed one are two rows.
 
 - An integer is ASCII digits. A sign, if a path has one, is literal text.
 - An identifier has no `.`, so `/{name:identifier}` and `/robots.txt` stand side by side.
-- A capture reads one character or more, so `{x:text}` never stands for nothing, and `ab{x:text}ba` does not match `aba`.
+- A capture reads one character or more, so `{x:text}` never stands for nothing, and `ab{x:text}ba` does not match
+  `aba`.
 
 ## D5: A trailing capture takes something
 
@@ -107,3 +108,75 @@ answer a request.
 Text is a list of UTF-16 code units, and the capture types, the case rule and the methods are functions in the model.
 No theorem takes a parameter that says what matching means. The definitions are in `proofs/RouteModel.fst`, which is
 extracted, and the theorems in `proofs/RouteTheorems.fst`, which is not.
+
+## D15: The decision is two steps, and the host cannot order it
+
+`Decision.head` reads a request and answers a matched request or a refusal. `Decision.admit` takes a matched request
+and asks the host's functions. Two steps, because the first costs no lookup and needs no answer from a store: a
+hostile request is refused before anything is asked about it, which is proved (`route-decision-total`).
+`Decision.decide` is the two together. The order of the second step is one pure function, `Order.ofStages`, and is not
+a parameter.
+
+**Refused, never repaired.** A path that was decoded or shortened before it is matched is not the path that a handler,
+a proxy or a file system then reads, and access checks have been passed by that difference many times. So each form
+that two readers can take for two paths is refused, by name.
+
+- *An encoded slash, a dot segment, a backslash and a broken `%` are looked for in the path only.* They matter where
+  they change how a path divides or what a captured value is. A query may well hold `%2F`, and refusing it would
+  refuse ordinary links.
+- *A NUL and an overlong form are looked for in the query too.* Neither has an honest use in either place.
+- *A `%` that begins nothing is refused.* Two decoders disagree about it. Refusing it means every `%` in a captured
+  value begins an encoding, so a caller's decoder has nothing to guess.
+- *A repeated slash is not refused.* An empty segment is a segment here (D6), so `/a//b` is a path of its own that a
+  row must match, and a trailing capture says in its value that there were two.
+- *Text encoded twice is not refused.* `%252F` is the honest encoding of the text `%2F`. It is a danger only to a
+  caller that decodes twice, and the specification says once.
+
+**The query is not matched, so there is no rule about it.** A repeated query key is not refused. The target is cut at
+its first `?` and a match reads the path alone, so a repeated key cannot change the row or a captured value, and a
+test holds that. A rule about repeated keys belongs to the change that first lets a row declare a parameter read from
+the query.
+
+**A reserved prefix in another spelling.** `/%61pi/x` is `/api/x` to a server that decodes and is not to a match that
+does not. No row under `/api` can be reached by it, which is safe. The fallback would have answered it with a
+document, which is not what reserving `/api` means, so the head step compares once more with ASCII encodings written
+plainly, and the fallback then does not answer. It only takes an answer away. `Surface.find` is unchanged: it is given
+a path, and answers for that path.
+
+**The host fails closed.** An empty list of hosts means none, not any. The whole of the header is compared, port
+included, because dropping the port would be a repair.
+
+**Which rows call for the cross-site check is the library's table**, `RouteClass.checksCrossSite`. A browser sends a
+person's cookies with a call another site makes, so an API row is checked whatever the method: a read can have an
+effect, and a raw row's class is an API because nothing is known of it (D8). A page or an asset is opened from other
+sites by design, so there only the methods that change something are checked. An inbound row's caller is not a
+browser. `OPTIONS` is how a browser asks first, and is never checked.
+
+**Where each stage stands.** Identify is first: every later stage is about somebody. The cross-site check is next: it
+is cheap, and a request that fails it should not cause a lookup of grants. Narrow comes before admit, so that
+admission is decided with the scope that will be used. The flood limit is last, so that a caller nobody admits cannot
+use up the limit of one who is; and it is asked before an approval is put up, so that approvals cannot be asked for
+without limit.
+
+- *An anonymous caller on a row that is not public is refused by the library.* No host has to remember to.
+- *A bad credential is refused on a public row.* Taking it for nobody would hide from a caller that a session ended.
+- *Narrow cannot refuse.* A principal with nothing on a row has an empty scope, and admit refuses it.
+
+**Reason and told are two values.** The reason is for a log and is exact. What is told is a function of the reason and
+the row's exposure and is small, so that what a client learns is decided in one place. Neither holds text of the
+request.
+
+- *A row of a development build is left out before matching in any other build*, so a hidden row and a missing row
+  give the same reason as well as the same answer. In a development build its refusals tell that nothing is there, and
+  the reason stays exact for the person developing it.
+- *A path that answers another method says which.* That a path exists is not a secret for a row that every build has:
+  a row that must not be known of is a row of a development build.
+- *What is told names no status number.* The adapter to a server writes the response.
+
+**The admission is a class with no public constructor**, and `RouteHandler` is the one handler type and takes one. A
+record would have been simpler and could be written by anyone, or copied with another row in it. An admission can be
+kept and used twice; nothing here says otherwise. `Unchecked.defaultof` and reflection are outside the claim, and
+`proofs.json` says so.
+
+**Repeated headers are given as they came.** `RequestHead` has a list of lines and no separate field for the host or
+the body's length, so there is one source for each and a second `Host` line cannot be lost on the way in.

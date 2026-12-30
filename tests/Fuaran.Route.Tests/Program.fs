@@ -2,13 +2,20 @@
 // Copyright 2026 Diametrical Ltd
 
 /// The Expecto runner. `--filter <text>` runs the tests whose name holds the text, which is how the proof leg asks
-/// for its two families, and a filter that selects no test is refused.
+/// for its families, and a filter that selects no test is refused.
 module Fuaran.Route.Tests.Program
 
 open Expecto
 
 let private tests =
-    testList "Fuaran.Route" [ CorpusTests.tests; SurfaceTests.tests; Differential.tests; Ladder.tests ]
+    testList "Fuaran.Route" [
+        CorpusTests.tests
+        SurfaceTests.tests
+        DecisionTests.tests
+        Differential.tests
+        DecisionDifferential.tests
+        Ladder.tests
+    ]
 
 [<EntryPoint>]
 let main argv =

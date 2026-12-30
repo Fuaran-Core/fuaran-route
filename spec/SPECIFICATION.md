@@ -1,9 +1,10 @@
 # Fuaran.Route: specification
 
-What a route table is, when it is valid, and which row answers a request, stated so that a host in any language
-can implement it. `corpus/` holds the vectors an implementation is checked against.
+What a route table is, when it is valid, which row answers a request, and whether the request may be served, stated so
+that a host in any language can implement it. `corpus/` holds the vectors an implementation is checked against.
 
-This version says which row answers. It does not say whether a request may be served.
+Sections 1 to 7 are the table and its answer. Sections 8 to 10 are the **decision**: a request is served, waits for
+approval, or is refused.
 
 ## 1. Text
 
@@ -34,7 +35,7 @@ that is not a path is answered by no row, the fallback included.
 
 The path is taken as given. Percent-encoding is not decoded, and dot segments, backslashes and repeated slashes are
 not removed; `%2F` is three characters of a segment. A match never reads a query: a caller passes the path without
-it.
+it. The head step (section 8) refuses the paths that a server and a handler can read in two ways, before it matches.
 
 ## 3. Patterns
 
@@ -123,6 +124,21 @@ rows are listed before the last two, and each group in the order of the segments
 
 A pattern with one of the first three matches no path.
 
+### 3.5 Captured values
+
+Each capture of a pattern that matches a path has a **value**, and the values are answered in the pattern's order, each
+with its capture's name. A capture's value is what lies between the text before it and the text after it. A trailing
+capture's is the rest of the path, with its `/`s and without the one before it: `/files/{*rest}` reads `a//b/` of
+`/files/a//b/`.
+
+**A value is the path's own text. It is not decoded**, so the value of a text or a trailing capture may hold
+percent-encoding. `integer` and `identifier` values never do: `%` is neither. A caller that decodes a value:
+
+- decodes it once, after the match, and does not match or compare a path again with the result;
+- takes the decoded text as input from the client. Over a request the head step has passed, it cannot hold a `/` that
+  was encoded once, a backslash, a NUL or an overlong form, and every `%` in it begins an encoding. It may still hold
+  any other character, bytes that are not UTF-8, and text encoded twice.
+
 ## 4. Requests
 
 A request, as far as a match reads it, is a method and a path. A row may list `GET`, `HEAD`, `POST`, `PUT`, `PATCH`,
@@ -153,8 +169,9 @@ A row's **class** and **case rule** follow from its kind and are never stated:
 | `inbound` | a call from another system | inbound | exact |
 | `raw` | a handler written by hand | API | exact |
 
-Limits and exposure are carried for what serves the row. They do not change which row answers, or whether two rows
-overlap: a row of a development build overlaps as any other does.
+Limits and exposure do not change which row matches, or whether two rows overlap: a row of a development build
+overlaps as any other does. The decision reads three of them: whether the body limit is zero, the flood limit, and
+whether the row exists in a development build only. The rest are carried for what serves the row.
 
 A row **matches** a request when its methods hold the request's method and its pattern matches the request's path
 under the kind's case rule. A fallback matches nothing.
@@ -227,9 +244,165 @@ The row that answers a request, over a valid surface, is:
    prefix;
 3. otherwise none.
 
-Neither the order of the rows nor the order of the reserved prefixes changes the answer.
+The answer comes with the values of the row's captures (section 3.5). The fallback has none. Neither the order of the
+rows nor the order of the reserved prefixes changes the answer.
 
-## 8. The corpus
+## 8. The head step
+
+The head step reads a request before its body, and answers a **matched request** or a refusal. It reads nothing else,
+so a request it refuses costs no lookup. It answers for every request, whatever is in it.
+
+What it reads is **the request as the server received it**: the method; the **target**, before anything in it was
+decoded, shortened or joined; every header line, a repeated one more than once; and whether a body follows that no
+header announces, as HTTP/2 and HTTP/3 allow. A host in a language with null reads a null as empty text.
+
+What it is given besides the surface:
+
+- the **declared hosts**, each as a `Host` header writes it, with the port where there is one. **An empty list declares
+  no host, and every request is then refused**;
+- a **header limit** for each class of row: a number of header lines, and a number of characters for the name and the
+  content of one line together;
+- whether this is a **development build**.
+
+The rules are taken in this order, and the first that refuses gives the reason:
+
+| | Reason | When |
+|---|---|---|
+| 1 | `notOriginForm` | the target does not begin with `/` |
+| 2 | `encodedSlash` | the path holds `%2F` |
+| 3 | `dotSegment` | a segment of the path is `.` or `..`, each dot written plainly or as `%2E` |
+| 4 | `backslash` | the path holds `\` or `%5C` |
+| 5 | `nul` | the target holds U+0000 or `%00` |
+| 6 | `overlongEncoding` | the target holds the start of an overlong form (section 8.1) |
+| 7 | `malformedEncoding` | the path holds a `%` that two hexadecimal digits do not follow |
+| 8 | `hostNotDeclared` | the host is not one that is declared (section 8.2) |
+| 9 | `noRow`, `methodNotAnswered` | no row answers (section 8.3) |
+| 10 | `bodyNotTaken` | the row's body limit is zero, and the request has a body or may have one (section 8.4) |
+| 11 | `tooManyHeaders` | the request has more header lines than the class allows |
+| 12 | `headerTooLarge` | a header line has more characters than the class allows |
+
+Hexadecimal digits are read in either case.
+
+### 8.1 The target
+
+The **path** of a target is what comes before its first `?`, or all of it. The path alone is matched. **A match does
+not read the query, so there is no rule about it here, a repeated key included**; one belongs to the change that first
+lets a row declare a parameter read from the query.
+
+A hostile target is **refused, and never repaired**. Nothing is decoded, shortened or joined and then matched, because
+what is matched would then not be what is served. Rules 2, 3, 4 and 7 read the path, where the character would change
+how the path divides or what a value is: `/orders?next=%2Fhome` is an ordinary request. Rules 5 and 6 read the whole
+target: no reader needs either.
+
+An **overlong form** is a character written in more bytes of UTF-8 than it needs. It is found by its first two bytes,
+percent-encoded one after the other:
+
+| First byte | Second byte |
+|---|---|
+| `C0`, `C1` | `80` to `BF` |
+| `E0` | `80` to `9F` |
+| `F0` | `80` to `8F` |
+| `F8` | `80` to `87` |
+| `FC` | `80` to `83` |
+
+What is not refused, and is matched as it was sent: a repeated `/`; a dot at the end of a segment; any other
+percent-encoding, bytes that are not UTF-8 among them; and text encoded twice, so `%252F` is the text `%2F` encoded. A
+path that holds `#` is not a path, and no row answers it. Literal text of a pattern that a client would percent-encode
+is written percent-encoded in the pattern.
+
+### 8.2 The host
+
+A request has exactly one header line named `Host`, its content is not empty, and it equals a declared host under ASCII
+folding. The whole of it is compared, port included. Header names are compared under ASCII folding, everywhere.
+
+### 8.3 The row
+
+The rows that exist in a development build only are **left out in any other build**, before anything is matched. What
+is answered, the reason and what the client is told are then those of a surface that never had them.
+
+The row is the answer of section 7 to the method and the path, with one rule more. **The fallback does not answer for a
+path that spells a reserved prefix in another way.** The path and the prefixes are compared once more with every
+percent-encoded ASCII character written plainly, and where the path is then under a prefix, the fallback does not
+answer. So `/%61pi/x` is not answered with a document where `/api` is reserved. A row under the prefix is not found by
+that spelling either: `/%61pi/orders` is `noRow` where `/api/orders` is a row.
+
+Where nothing answers, the path is asked for under every other method. If nothing answers under any, the reason is
+`noRow`. Otherwise it is `methodNotAnswered`.
+
+### 8.4 The body
+
+A request has a body, or may have one, when it has a `Transfer-Encoding` line, whatever that says; or a
+`Content-Length` line whose content is not one or more `0`s and nothing else; or a body that no header announces. A
+row whose body limit is zero refuses it here, before anything of it is read.
+
+A row whose limit is not zero refuses nothing here. What serves the row counts the body as it reads it, because a
+length that was announced is not the length that arrives.
+
+## 9. The admission step
+
+The admission step takes a matched request, and only a matched request. The host supplies five **stages**, each of
+which may look something up. **It supplies no order.** Its functions are asked in this one, each once at the most, and
+none after a refusal:
+
+| | Stage | Asked when | It answers | Refused with |
+|---|---|---|---|---|
+| 1 | identify | always | a principal; anonymous; or that what was presented is not good | `credentialRefused` |
+| 2 | cross-site check | the class and the method call for it | whether the request came from a site the application does not trust | `crossSite` |
+| 3 | narrow | there is a principal | the principal's scope on this row, within what the principal is granted | |
+| 4 | admit | the row is not public | admitted; needs approval; or refused | `notAdmitted` |
+| 5 | flood limit | the row has a flood limit | whether the caller is within it, this request counted | `floodLimitReached` |
+
+- An **anonymous** caller has no scope. In the place of stage 4, a row that is not public refuses one with
+  `notIdentified`, and the stage is not asked.
+- A credential that is **not good is refused on a public row too**. A request that presents none is anonymous.
+- Stage 4 is asked with the scope stage 3 answered. Nothing later sees another.
+- A request that **needs approval is counted by stage 5 first**. The verdict is that approval is needed only where the
+  caller is within the limit.
+- A stage that fails gives no verdict, and the request is not served.
+
+The **cross-site check** is called for by the row's class and the method. It is the library's table, not the host's:
+
+| Class | Called for by |
+|---|---|
+| API | every method but `OPTIONS` |
+| page, asset | `POST`, `PUT`, `PATCH`, `DELETE` |
+| inbound | no method: the caller is another system, and is identified by what it presents |
+
+`OPTIONS` never calls for it, since a browser asks with it before a call from another site, and it changes nothing.
+
+### 9.1 The verdict
+
+- **Serve**, with an **admission**: the caller, with the scope if there is a principal, and the matched request, with
+  its row and its captured values. Nothing but this step makes one. What serves a row takes an admission as its
+  argument, so it cannot be called for a request nobody decided. An implementation gives no other way to make one: no
+  constructor, no copy with a change, no reading back from text.
+- **Needs approval**, with the principal, the scope, the requirement and the matched request. It admits nothing.
+- **Refused**, with a reason and what the client is told.
+
+## 10. What a refusal tells
+
+A refusal has a **reason**, for the application, and what the client is **told**. Both sets are closed, and neither
+holds any text of the request. A status number is the usual one for what is told; the adapter to a web server writes
+the response.
+
+| Told | Usual status | Reasons |
+|---|---|---|
+| `badRequest` | 400 | rules 1 to 8 of section 8 |
+| `notFound` | 404 | `noRow` |
+| `methodNotAllowed`, with the methods | 405 | `methodNotAnswered` |
+| `bodyTooLarge` | 413 | `bodyNotTaken` |
+| `headersTooLarge` | 431 | `tooManyHeaders`, `headerTooLarge` |
+| `signIn` | 401 | `credentialRefused`, `notIdentified` |
+| `forbidden` | 403 | `crossSite`, `notAdmitted` |
+| `tooManyRequests` | 429 | `floodLimitReached` |
+
+What is told follows from the reason and the row's exposure, and from nothing else:
+
+- a refusal **by a row of a development build** tells `notFound`, whatever its reason;
+- the methods told with `methodNotAllowed` are those under which a row that is not of a development build answers the
+  path, the fallback's `GET` among them. Where there is none, `notFound` is told.
+
+## 11. The corpus
 
 Each file is a JSON object with `kind`, `description` and `vectors`.
 
@@ -237,6 +410,15 @@ Each file is a JSON object with `kind`, `description` and `vectors`.
   `{"literal": …}`, `{"before": …, "name": …, "reads": …, "after": …}` or `{"trailing": …}`.
 - `requests.json`: a valid `surface`, and `requests`, each with the position of the `row` that answers or null.
 - `refusals.json`: a `surface`, the condition on raw rows, and every refusal in order; none where it is valid.
+- `heads.json`: a valid `surface`, the head step's `rules`, and `requests`, each with the `row` that answers and its
+  `captures` as pairs of a name and a value, or with the reason it is `refused` and what is `told`. `allowed` lists the
+  methods told.
+- `decisions.json`: a valid `surface`, the `rules`, a `request`, what the `stages` answer, the `calls` in order, and
+  the `verdict`. A stage that is left out must not be asked.
 
-A surface's patterns are in the text form, or, where the text form cannot say one, a list of segments. Limits and
-exposure are left out, since they change no answer here.
+A surface's patterns are in the text form, or, where the text form cannot say one, a list of segments. A row leaves
+out a `bodyBytes` of zero, a `flood` limit it does not have, and `developmentOnly` where it is false. The other limits
+and the schema versions are left out, since they change no answer here.
+
+A request leaves out its `headers` where they are one `Host` line that says `app.example`, and `unannouncedBody` where
+it is false. A null in it is a null.

@@ -61,16 +61,60 @@ A match reads the method and the path as they are given. It decodes nothing, and
 
 A **fallback** row answers a GET that no other row matched, outside the prefixes the table reserves.
 
+## Deciding a request
+
+A request is decided in two steps. `Decision.head` reads the request and nothing else: it refuses a target that two
+readers could take for two paths, a host the application did not declare, a method or a body the row does not take,
+and headers past the limit. `Decision.admit` then asks the functions the application supplies.
+
+```fsharp
+let rules =
+    let limit = { Fields = 64u; Characters = 8192u }
+
+    { Hosts = [ "app.example" ]
+      Headers = { Api = limit; Page = limit; Asset = limit; Inbound = limit }
+      DevelopmentBuild = false }
+
+let stages = {
+    Identify = fun request -> sessions.Read request              // a principal, nobody, or a bad credential
+    IsCrossSite = fun request -> async.Return(origins.IsForeign request)
+    Narrow = fun user row -> grants.ScopeOn(user, row)           // within what the user is granted
+    Admit = fun user scope access -> async.Return(admits user scope access)
+    IsWithinFloodLimit = fun _ caller row limit -> counters.Count(caller, row, limit)
+}
+
+let showOrder = RouteHandler(fun admission -> orders.Show(admission.Caller, admission.Matched.Captures))
+
+async {
+    match! Decision.decide rules table stages request with
+    | Verdict.Serve admission -> return! showOrder.Invoke admission
+    | Verdict.NeedsApproval approval -> return! askSomeone approval
+    | Verdict.Refused refused -> return answer refused.Told       // `refused.Reason` is for the log
+}
+```
+
+The application says what each function answers. It does not say when it is asked: identify, the cross-site check,
+narrow, admit, the flood limit, and nothing after a refusal. A handler takes an `Admission`, and only the admission
+step makes one, so a handler cannot be called for a request that nobody decided.
+
+A captured value is the path's own text and is not decoded. The specification says what it may still hold.
+
 ## What is proved
 
 In a valid table at most one row matches a request, and any order of the rows gives the same answers. The overlap check
 finds every pair of rows that can match one request, and refuses no other pair. These are theorems about a model in
-F\*, and the library is compared with code extracted from that model. [`proofs.json`](proofs.json) says what is proved,
-what is tested and what is assumed.
+F\*, and the library is compared with code extracted from that model.
+
+Of the decision it is proved that a request is served only where every stage that was due let it through; that no
+stage widens the scope another narrowed; that a refusal by the first step asks no stage anything; and that every
+request gets an answer. What the application's own functions answer is assumed to be right.
+
+[`proofs.json`](proofs.json) says what is proved, what is tested and what is assumed.
 
 ## This version
 
-Which row answers a request. Whether the request may then be served is not decided here yet.
+Which row answers a request, and whether it may be served. There is no adapter to a web server here yet: an application
+builds the `RequestHead` from its server's request, gives the target as it was received, and writes the response.
 
 - [`spec/SPECIFICATION.md`](spec/SPECIFICATION.md): the rules, for a host in any language; `corpus/` holds its vectors.
 - [`DECISIONS.md`](DECISIONS.md): why the rules are these.

@@ -11,6 +11,7 @@
   <ItemGroup>
     <Compile Include="FStarCustard.fs" />
     <Compile Include="RouteModel.fs" />
+    <Compile Include="DecisionModel.fs" />
   </ItemGroup>
 </Project>
 

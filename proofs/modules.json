@@ -33,6 +33,17 @@
       "note": "The pattern language and its text form, paths, the case rule, the match of a request, the overlap check, rows, surfaces, the fallback and validation. Definitions only, each total."
     },
     {
+      "module": "DecisionModel",
+      "kind": "extracted",
+      "opens": [
+        "RouteModel"
+      ],
+      "budgetSeconds": 20,
+      "measuredSeconds": 2,
+      "fastestSeconds": 2,
+      "note": "The request decision: the rules on a raw target, the host, the headers and the body, the head step, the stages, the admission step and the calls it makes. Definitions only, each total."
+    },
+    {
       "module": "RouteTheorems",
       "kind": "proofOnly",
       "opens": [
@@ -42,6 +53,19 @@
       "measuredSeconds": 95,
       "fastestSeconds": 95,
       "note": "The overlap check is exact; validation names every pair of rows that can match one request; one row or none under every permutation of the rows; what the fallback answers; the reader and the writer determine each other."
+    },
+    {
+      "module": "DecisionTheorems",
+      "kind": "proofOnly",
+      "opens": [
+        "RouteModel",
+        "RouteTheorems",
+        "DecisionModel"
+      ],
+      "budgetSeconds": 170,
+      "measuredSeconds": 83,
+      "fastestSeconds": 83,
+      "note": "What a capture reads; when a request is served, and when it waits for approval, exactly; the scope carried is the one narrowed and asked about; no stage changes what the head step answers; the stages are called in the fixed order; a hidden row is a missing one."
     }
   ]
 }
