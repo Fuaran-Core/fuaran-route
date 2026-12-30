@@ -5,6 +5,11 @@
     "**"
   ],
   "notRead": [],
-  "builds": [],
+  "builds": [
+    "Fuaran.Route.slnx",
+    "src/Fuaran.Route/Fuaran.Route.fsproj",
+    "proofs/oracle/Custard.fsproj",
+    "tests/Fuaran.Route.Tests/Fuaran.Route.Tests.fsproj"
+  ],
   "notBuilt": []
 }

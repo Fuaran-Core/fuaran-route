@@ -1,0 +1,68 @@
+name: Publish packages
+
+# Pushes Fuaran.Route to nuget.org on a `v*` tag, by Trusted Publishing: a short-lived key from the workflow's own
+# identity, and no secret. A run by hand on a branch rehearses the gate and the pack, and logs in to nothing.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Refuse a tag that does not name the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Select-Xml -Path Directory.Build.props -XPath '//PropertyGroup/Version' | Select-Object -First 1).Node.InnerText.Trim()
+          if ($env:TAG -ne "v$version") { throw "the tag $($env:TAG) does not name the version in Directory.Build.props, $version" }
+
+      - name: Gate
+        shell: pwsh
+        run: ./run.ps1
+
+      - name: Pack
+        run: dotnet pack src/Fuaran.Route/Fuaran.Route.fsproj -c Release -o "$GITHUB_WORKSPACE/artifacts/release" --nologo
+
+      - name: NuGet login (OIDC to a temporary API key)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: NuGet/login@v1
+        id: nuget-login
+        with:
+          user: ajwillshire
+
+      - name: Push to nuget.org
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        run: |
+          shopt -s nullglob
+          packages=("$GITHUB_WORKSPACE"/artifacts/release/Fuaran.Route.[0-9]*.nupkg)
+          if [ ${#packages[@]} -ne 1 ]; then
+            echo "expected one package in artifacts/release/, found ${#packages[@]}" >&2
+            exit 1
+          fi
+          dotnet nuget push "${packages[0]}" \
+            --source https://api.nuget.org/v3/index.json \
+            --api-key "$NUGET_API_KEY" \
+            --skip-duplicate

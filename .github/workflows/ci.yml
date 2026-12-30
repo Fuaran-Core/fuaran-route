@@ -1,0 +1,59 @@
+name: CI
+
+# The gate on every pull request and on a push to any branch: run.ps1, which is what a contributor runs.
+# The proof leg runs once, on Linux, in its own job; the matrix passes -SkipProofs and says so in its last line.
+# A tag is the publish workflow's, which runs the whole gate itself.
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # The boundary sweep reads every commit message.
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Checks
+        shell: pwsh
+        run: ./run.ps1 -SkipProofs
+
+  proofs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Cache the pinned prover
+        uses: actions/cache@v4
+        with:
+          path: proofs/.fstar
+          key: fstar-${{ runner.os }}-${{ hashFiles('proofs/proofs-kit.json') }}
+
+      - name: Proofs
+        shell: pwsh
+        run: ./proofs/check.ps1 -Runs 3 -Strict

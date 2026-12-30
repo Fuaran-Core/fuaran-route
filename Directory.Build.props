@@ -1,0 +1,22 @@
+<Project>
+  <PropertyGroup>
+    <!-- Central package versions (Directory.Packages.props) for every project except the generated proof oracle
+         (Custard), whose project file carries its own FSharp.Core reference byte for byte. -->
+    <ManagePackageVersionsCentrally Condition="'$(MSBuildProjectName)' != 'Custard'">true</ManagePackageVersionsCentrally>
+    <FSharpCoreVersion>10.1.300</FSharpCoreVersion>
+    <FSharpCoreImplicitPackageVersion Condition="'$(MSBuildProjectName)' == 'Custard'">$(FSharpCoreVersion)</FSharpCoreImplicitPackageVersion>
+    <IsPackable Condition="'$(MSBuildProjectName)' == 'Custard'">false</IsPackable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <WarnOn>3390;$(WarnOn)</WarnOn>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <Version>0.1.0</Version>
+    <Authors>Andrew J. Willshire</Authors>
+    <Company>Diametrical Ltd</Company>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <Copyright>Copyright 2026 Diametrical Ltd</Copyright>
+    <PackageProjectUrl>https://github.com/Fuaran-Core/fuaran-route</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Fuaran-Core/fuaran-route</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+  </PropertyGroup>
+</Project>

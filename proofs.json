@@ -1,0 +1,279 @@
+{
+  "kind": "proofs",
+  "version": 1,
+  "subject": "Fuaran.Route",
+  "$comment": "What is proved, tested, assumed and decided, as data. `statement` is the claim and `boundary` what it does not cover. Authored by hand; the Proofs.Ladder test family holds it to the tree.",
+  "claims": [
+    {
+      "id": "route-one-row-or-none",
+      "level": "proved",
+      "statement": "In a surface validation finds nothing wrong with, at most one row matches a request; and every permutation of the rows is itself valid and gives every request the same answer, the fallback's included. The count is over positions, so two equal rows would count twice. Adding a row, where the result is valid, does not change the answer to a request another row matched. Validation and the answer are total functions: they answer for every surface and every request.",
+      "boundary": "About the model in `proofs/RouteModel.fst`, where the reserved prefixes are the same on both sides of the permutation. It says which row answers and nothing of whether the request may be served. That the shipped library answers as the model does is tested (`route-differential`).",
+      "evidence": {
+        "theorem": "one_row_or_none",
+        "supporting": [
+          "with_none",
+          "overlaps_none",
+          "matched_alone",
+          "apart_matches_once",
+          "perm_count",
+          "none_first",
+          "perm_first",
+          "overlapping_symmetric",
+          "perm_apart",
+          "refuse_pattern_empty",
+          "alone_anywhere",
+          "each_row_none",
+          "fallbacks_none",
+          "valid_spec",
+          "at_most_one"
+        ],
+        "model": "proofs/RouteTheorems.fst",
+        "prover": "proofs/proofs-kit.json"
+      }
+    },
+    {
+      "id": "route-every-collision-refused",
+      "level": "proved",
+      "statement": "For any surface, valid or not, and any two rows, the list of refusals names the pair exactly when some request matches both rows. So no surface in which two rows can match one request is valid, and the list names every such pair, whatever else is wrong with the surface.",
+      "boundary": "The fallback has no pattern and matches no request, so it is in no pair. The other refusals (a pattern's defects, a second fallback, reserved prefixes and the rest) are defined in the model and compared with the library by `route-differential`; no theorem is stated about them singly.",
+      "evidence": {
+        "theorem": "refuses_every_collision",
+        "supporting": [
+          "append_empty",
+          "reports_append",
+          "reports_with",
+          "reports_overlaps",
+          "quiet_pattern",
+          "quiet_row",
+          "quiet_rows",
+          "quiet_fallbacks",
+          "quiet_prefix",
+          "quiet_prefixes",
+          "quiet_repeats_of",
+          "quiet_repeats",
+          "overlapping_is_collision"
+        ],
+        "model": "proofs/RouteTheorems.fst",
+        "prover": "proofs/proofs-kit.json"
+      }
+    },
+    {
+      "id": "route-overlap-exact",
+      "level": "proved",
+      "statement": "The overlap check answers a request exactly when some request matches both rows, and the request it answers is one that does. This holds over raw methods and paths, for literal segments, bare captures, captures with text before, after and on both sides, and trailing captures, and for rows that compare case differently. No pair that can match one request is admitted, and no pair is refused that cannot.",
+      "boundary": "Case is folded for ASCII letters alone, by the model's definition of the case rule. A path is the text the caller gives: nothing is decoded or normalised.",
+      "evidence": {
+        "theorem": "overlap_exact",
+        "supporting": [
+          "fits_spec",
+          "read_alike",
+          "front_spec",
+          "end_spec",
+          "candidate_spec",
+          "candidate_suffices",
+          "shorten_fits",
+          "candidate_under_suffices",
+          "search_finds",
+          "search_sound",
+          "segment_overlap_exact",
+          "same_text_refl",
+          "strip_own",
+          "shape_trailing_last",
+          "example_matches",
+          "pattern_overlap_sound",
+          "example_takes_rest",
+          "pattern_overlap_complete",
+          "units_append",
+          "units_drop",
+          "units_take",
+          "units_zeros",
+          "units_candidate",
+          "units_search",
+          "units_example",
+          "units_overlap",
+          "no_query_append",
+          "units_no_query",
+          "path_no_query",
+          "split_join",
+          "path_round_trip",
+          "split_units",
+          "path_segments_units",
+          "same_text_units",
+          "strip_units",
+          "reads_then_units",
+          "segment_units",
+          "matched_has_shape",
+          "read_method_text",
+          "shared_method_spec"
+        ],
+        "model": "proofs/RouteTheorems.fst",
+        "prover": "proofs/proofs-kit.json"
+      }
+    },
+    {
+      "id": "route-fallback-answers-last",
+      "level": "proved",
+      "statement": "For any surface and any request, the answer is a row of the surface that matches the request; or the fallback, and then no row matches, the method is GET, and the path is a path outside every reserved prefix; or none, and then no row matches and there is no fallback or the fallback may not answer.",
+      "boundary": "A reserved prefix is compared by whole segments and without regard to ASCII case. In a surface with two fallbacks, which validation refuses, the first answers.",
+      "evidence": {
+        "theorem": "fallback_answers_last",
+        "supporting": [
+          "adding_a_row",
+          "first_spec"
+        ],
+        "model": "proofs/RouteTheorems.fst",
+        "prover": "proofs/proofs-kit.json"
+      }
+    },
+    {
+      "id": "route-capture-with-text",
+      "level": "proved",
+      "statement": "A segment matches a capture with text around it exactly when it begins with the text before, ends with the text after, is longer than the two together, and every character between is one the capture reads. So `ab{x:text}ba` does not match `aba`.",
+      "boundary": "Text is a list of UTF-16 code units, and a capture reads code units: a text capture may read half of a surrogate pair.",
+      "evidence": {
+        "theorem": "capture_spec",
+        "supporting": [
+          "len_append",
+          "at_append",
+          "len_drop",
+          "len_take",
+          "at_drop",
+          "at_take",
+          "zeros_spec",
+          "stands_cons",
+          "same_text_spec",
+          "strip_spec",
+          "reads_then_spec"
+        ],
+        "model": "proofs/RouteTheorems.fst",
+        "prover": "proofs/proofs-kit.json"
+      }
+    },
+    {
+      "id": "route-pattern-text-form",
+      "level": "proved",
+      "statement": "For every pattern with no defect, the reader takes the written form back to that pattern; and every text the reader accepts is the written form of the pattern it answers, which has no defect. So a pattern has one spelling. The reader is a total function: it answers a pattern or a reason for every text.",
+      "boundary": "About the pattern as a whole. Which reason is given for a text that is not a pattern is defined in the model and compared with the library by `route-differential`.",
+      "evidence": {
+        "theorem": "read_write",
+        "supporting": [
+          "scan_written",
+          "scan_written_open",
+          "scan_inverse",
+          "cut_written",
+          "cut_inverse",
+          "append_assoc",
+          "lacks_append",
+          "name_rest_lacks",
+          "capture_text_spec",
+          "segment_read_written",
+          "segment_write_read",
+          "write_is_path",
+          "names_named",
+          "units_escape",
+          "units_written_segment",
+          "units_written",
+          "segments_read_written",
+          "segments_write_read",
+          "split_joined",
+          "write_read"
+        ],
+        "model": "proofs/RouteTheorems.fst",
+        "prover": "proofs/proofs-kit.json"
+      }
+    },
+    {
+      "id": "route-differential",
+      "level": "tested",
+      "statement": "The oracle extracted from `proofs/RouteModel.fst` and the shipped library answer alike: every refusal in order, with raw rows allowed and refused; the row that answers a request; what the pattern reader and writer answer; and each kind's class and case rule. They are compared over the corpus and over drawn surfaces, requests and pattern texts. A tally shows that each form of segment, each refusal, an overlap through text around a capture, both case rules and an overlap across them were reached, and two perturbed libraries fail the comparison.",
+      "boundary": "A finite corpus and seeded draws, not every input. Limits and exposure are carried by the library and are not in the model.",
+      "evidence": {
+        "family": "Proofs.Oracle",
+        "cases": [
+          "the oracle and the library agree on every vector of the corpus",
+          "the oracle and the library agree over drawn surfaces and requests, seed 20261229",
+          "the oracle and the library agree over drawn surfaces and requests, seed 4099",
+          "the oracle and the library agree over drawn surfaces and requests, seed 73",
+          "the oracle and the library agree over drawn pattern texts",
+          "the oracle and the library give every kind the same class and case rule",
+          "the drawn surfaces and requests reach every case worth reaching",
+          "a library that folds every path fails the comparison",
+          "a library that stops at the first refusal fails the comparison"
+        ],
+        "host": "tests/Fuaran.Route.Tests/Differential.fs",
+        "model": "proofs/RouteModel.fst",
+        "artifact": "proofs/oracle/RouteModel.fs",
+        "seeds": [
+          "20261229",
+          "4099",
+          "73"
+        ]
+      }
+    },
+    {
+      "id": "ladder-holds-to-the-tree",
+      "level": "tested",
+      "statement": "This file is checked against the repository: every proved row names declarations of a model on the roster, every lemma of a checked model is named by a proved row, every tested row's cases exist, every assumed row states its assumption, class and closure, and every named file exists. A mutation for each rule is refused.",
+      "boundary": "The structure is checked, not the prose: whether a statement says what its theorem says is for a reader.",
+      "evidence": {
+        "family": "Proofs.Ladder",
+        "cases": [
+          "proofs.json agrees with this tree",
+          "a theorem that is not declared is refused",
+          "a lemma no row names is refused",
+          "a level outside the closed set is refused",
+          "a case the family does not hold is refused",
+          "a family this tree does not hold is refused",
+          "a model off the roster is refused",
+          "an assumption with no class is refused",
+          "a document that does not exist is refused",
+          "an empty boundary is refused"
+        ],
+        "host": "tests/Fuaran.Route.Tests/Ladder.fs"
+      }
+    },
+    {
+      "id": "path-as-the-server-received-it",
+      "level": "assumed",
+      "statement": "The caller passes the method and the path of the request it goes on to serve. The library decodes and normalises nothing, so a path that something later reads differently is matched as it was given.",
+      "boundary": "Percent-encoding, dot segments, backslashes and the other ways one path can be read as two are outside this library's match; a path that holds `?` or `#` is answered by no row.",
+      "class": "domain-obligation",
+      "closes": "later-release",
+      "evidence": {
+        "assumption": "the path matched is the path served"
+      }
+    },
+    {
+      "id": "text-is-utf16-code-units",
+      "level": "assumed",
+      "statement": "The model's text is a list of integers and the library's a .NET string; the two are compared as UTF-16 code units, and the model's integers are unbounded where the library's lengths are 32-bit.",
+      "boundary": "A pattern or a path of two thousand million characters is outside the library.",
+      "class": "model-bridge",
+      "closes": "permanent",
+      "evidence": {
+        "assumption": "a .NET string is the sequence of its UTF-16 code units, and no text approaches the largest string"
+      }
+    },
+    {
+      "id": "prover-extractor-and-compiler-trusted",
+      "level": "assumed",
+      "statement": "The proved rows rest on F* and Z3; the differential rests also on F*'s F# extraction, held byte for byte to a fresh run, and on the F# compiler and runtime.",
+      "boundary": "No check in this repository concerns the correctness of those tools.",
+      "class": "premise",
+      "closes": "permanent",
+      "evidence": {
+        "assumption": "F*, Z3, the F# extraction, the F# compiler and .NET preserve the meaning of the programs they are given"
+      }
+    },
+    {
+      "id": "choices-the-language-left-open",
+      "level": "policy",
+      "statement": "What a trailing capture takes, what a path is, how each kind compares case, what a raw row's class is, and how a brace is written are choices, not theorems. They are recorded with their reasons.",
+      "boundary": "A decision may be revisited; the specification says what holds at a version.",
+      "evidence": {
+        "document": "DECISIONS.md"
+      }
+    }
+  ]
+}
