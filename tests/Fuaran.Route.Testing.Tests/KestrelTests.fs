@@ -68,7 +68,7 @@ let private inProcess (transport: IHttpTransport) (method: string) (target: stri
         let! body, isWhole = next ""
         return Some(seen stream.StatusCode stream.Headers body isWhole)
     }
-    |> Served.within
+    |> within
 
 /// The responses to `HEAD` that never reach a client of Kestrel: the adapter says the length of the bytes that the handler
 /// gave, and the server lets a response with one of these statuses have none. The loopback answers the status alone.
@@ -224,12 +224,11 @@ let tests =
                 Expect.equal (connection.ReadHead() |> Option.map fst) (Some 200) "Kestrel has begun it"
 
                 let stream =
-                    (transportOver (Handed()) [ failing ]).StreamBytes(getBytes "/a")
-                    |> Served.within
+                    (transportOver (Handed()) [ failing ]).StreamBytes(getBytes "/a") |> within
 
                 Expect.equal stream.StatusCode 200 "and so has the loopback"
                 Expect.equal (connection.ReadChunk()) (Some "one") "a piece over the socket"
-                Expect.equal (Served.within (stream.Next())) (Some(utf8 "one")) "and through the loopback"
+                Expect.equal (within (stream.Next())) (Some(utf8 "one")) "and through the loopback"
                 isRead.Set()
                 Expect.equal (connection.ReadChunk()) None "the socket has no end of the body"
                 Expect.isTrue (raised "the loopback" (stream.Next()) :? IO.IOException) "and the loopback has none")

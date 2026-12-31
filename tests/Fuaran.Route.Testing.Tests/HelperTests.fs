@@ -87,7 +87,7 @@ let tests =
 
                 let answer =
                     transport.Send(HttpRequest.get "/a" [ for line in lines -> "authorization", line ])
-                    |> Served.within
+                    |> within
 
                 answer.StatusCode, answer.Body
 
@@ -128,12 +128,12 @@ let tests =
                     .Send(HttpRequest.get "/a" [ "Authorization", "Bearer ann" ])
                 |> Async.StartAsTask
 
-            Served.within (isRunning.Wait())
+            within (isRunning.Wait())
             Expect.equal time.Waiting 1 "the row's time is waited for"
             time.Advance(TimeSpan.FromMilliseconds 4999.)
             Expect.equal time.Waiting 1 "it is not over yet"
             time.Advance(TimeSpan.FromMilliseconds 1.)
-            let answer = Served.within (Async.AwaitTask calling)
+            let answer = within (Async.AwaitTask calling)
             Expect.equal answer.StatusCode 503 "it is over")
 
         testCase "a replay record ends when the test moves the clock past its time" (fun () ->
@@ -158,12 +158,12 @@ let tests =
             }
 
             let begin' () =
-                store.Begin id call (time.GetUtcNow()) |> Served.within
+                store.Begin id call (time.GetUtcNow()) |> within
 
             match begin' () with
             | ReplayOutcome.Run attempt ->
                 store.Complete id attempt "made" (TimeSpan.FromHours 1.) (time.GetUtcNow())
-                |> Served.within
+                |> within
                 |> ignore
             | other -> failtestf "%A" other
 
@@ -199,5 +199,5 @@ let tests =
             let delay = Task.Delay(second, time)
             Expect.isFalse delay.IsCompleted "a delay of the system goes by it"
             time.Advance second
-            Served.within (Async.AwaitTask delay))
+            within (Async.AwaitTask delay))
     ]

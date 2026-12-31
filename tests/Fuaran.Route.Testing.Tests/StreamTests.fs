@@ -34,13 +34,13 @@ type private Pushing() =
 
 let private open' (handed: Handed) (response: Response) : HttpByteStream =
     (transportOver handed [ answering "/a" response ]).StreamBytes(getBytes "/a")
-    |> Served.within
+    |> within
 
 /// Push a piece from this thread, and answer the push where it first waits.
 let private push (send: ReadOnlyMemory<byte> -> Async<bool>) (text: string) : Task<bool> =
     started CancellationToken.None (send (Served.bytesOf text))
 
-let private resultOf (work: Task<'value>) : 'value = Served.within (Async.AwaitTask work)
+let private resultOf (work: Task<'value>) : 'value = within (Async.AwaitTask work)
 
 let tests =
     testList "Loopback.Streams" [
@@ -53,16 +53,16 @@ let tests =
 
             let second = push send "two"
             Expect.isFalse second.IsCompleted "the next is held"
-            Expect.equal (Served.within (stream.Next())) (Some(utf8 "one")) "the reader takes the first"
+            Expect.equal (within (stream.Next())) (Some(utf8 "one")) "the reader takes the first"
             Expect.isTrue (resultOf second) "and the second goes on"
 
             let third = push send "three"
             Expect.isFalse third.IsCompleted "the one after it is held in its turn"
-            pushing.End()
-            Expect.equal (Served.within (stream.Next())) (Some(utf8 "two")) "in order"
-            Expect.equal (Served.within (stream.Next())) (Some(utf8 "three")) "to the last"
+            Expect.equal (within (stream.Next())) (Some(utf8 "two")) "in order"
+            Expect.equal (within (stream.Next())) (Some(utf8 "three")) "to the last"
             Expect.isTrue (resultOf third) "which was taken"
-            Expect.equal (Served.within (stream.Next())) None "and then the end")
+            pushing.End()
+            Expect.equal (within (stream.Next())) None "and then the end")
 
         testCase "a stream is answered before anything is pushed, and each piece as it is pushed" (fun () ->
             let pushing = Pushing()
@@ -113,7 +113,7 @@ let tests =
             Expect.isFalse (resultOf held) "the push that waited is told that the client has gone"
             Expect.isFalse (resultOf (push send "three")) "and so is the next"
             Expect.isFalse (resultOf (push send "")) "and an empty one"
-            Expect.equal (Served.within (stream.Next())) None "the reader is given nothing more"
+            Expect.equal (within (stream.Next())) None "the reader is given nothing more"
             pushing.End()
             Expect.equal handed.Failures.Count 0 "a client that leaves is no failure")
 
@@ -135,7 +135,7 @@ let tests =
             cancellation.Cancel()
             isCancelled "the read" reading
             Expect.isFalse (resultOf (push send "one")) "the push is told"
-            Expect.equal (Served.within (stream.Next())) None "and there is nothing more to read"
+            Expect.equal (within (stream.Next())) None "and there is nothing more to read"
             pushing.End())
 
         testCase "a call that reads a body with no end is not answered, and leaves when it is cancelled" (fun () ->
@@ -164,11 +164,11 @@ let tests =
                         cancellationToken = cancellation.Token
                     )
 
-                Served.within (isLong.Wait())
+                within (isLong.Wait())
                 Expect.isFalse calling.IsCompleted $"{name} has no answer after 100 pieces"
                 cancellation.Cancel()
                 isCancelled name calling
-                Served.within (hasLeft.Wait()))
+                within (hasLeft.Wait()))
 
         testCase "a callback that raises or cancels is a client that left" (fun () ->
             use cancellation = new CancellationTokenSource()

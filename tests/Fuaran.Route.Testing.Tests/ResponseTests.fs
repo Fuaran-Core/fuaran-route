@@ -23,18 +23,18 @@ let private bodies (response: Response) : (string * byte[]) list =
     let request = HttpRequest.get "/a" []
 
     [
-        "Send", utf8 (transport.Send request |> Served.within).Body
+        "Send", utf8 (transport.Send request |> within).Body
         "Stream",
         (let text = Text.StringBuilder()
-         let whole = transport.Stream(request, text.Append >> ignore) |> Served.within
+         let whole = transport.Stream(request, text.Append >> ignore) |> within
          utf8 (text.ToString() + whole.Body))
-        "SendBytes", (transport.SendBytes(HttpByteRequest.ofText request) |> Served.within).Body
+        "SendBytes", (transport.SendBytes(HttpByteRequest.ofText request) |> within).Body
         "StreamBytes",
         async {
             let! stream = transport.StreamBytes(HttpByteRequest.ofText request)
             return! rest stream
         }
-        |> Served.within
+        |> within
         |> Array.concat
     ]
 
@@ -47,7 +47,7 @@ let private chunksOf (all: byte[] list) : string list =
     let chunks = ResizeArray()
 
     (transportTo (pushing 200 (pieces all))).Stream(HttpRequest.get "/a" [], chunks.Add)
-    |> Served.within
+    |> within
     |> ignore
 
     List.ofSeq chunks
@@ -102,7 +102,7 @@ let tests =
                 ] do
                 let whole =
                     (transportTo (pushing 200 (pieces [ bytes ]))).Send(HttpRequest.get "/a" [])
-                    |> Served.within
+                    |> within
 
                 for all in cuts bytes do
                     Expect.equal (chunksOf all |> String.concat "") whole.Body $"%A{all}")
@@ -123,18 +123,18 @@ let tests =
 
                     let chunks = ResizeArray()
 
-                    let answer = transport.Stream(HttpRequest.get "/a" [], chunks.Add) |> Served.within
+                    let answer = transport.Stream(HttpRequest.get "/a" [], chunks.Add) |> within
 
                     Expect.equal
                         (answer.StatusCode, answer.Body, String.concat "" chunks)
                         (if isSuccess then status, "", "why" else status, "why", "")
                         $"Stream, {status}"
 
-                    let stream = transport.StreamBytes(getBytes "/a") |> Served.within
+                    let stream = transport.StreamBytes(getBytes "/a") |> within
                     Expect.equal stream.StatusCode status "StreamBytes answers the status"
 
                     Expect.equal
-                        (rest stream |> Served.within |> Array.concat)
+                        (rest stream |> within |> Array.concat)
                         (utf8 "why")
                         "and the body is read from the stream")
 
@@ -169,10 +169,10 @@ let tests =
                 isCutOff "Stream" (transport.Stream(request, chunks.Add))
                 Expect.equal (String.concat "" chunks) "onetwo" "what came before was handed on"
 
-                let stream = transport.StreamBytes(HttpByteRequest.ofText request) |> Served.within
+                let stream = transport.StreamBytes(HttpByteRequest.ofText request) |> within
 
-                let first = stream.Next() |> Served.within
-                let second = stream.Next() |> Served.within
+                let first = stream.Next() |> within
+                let second = stream.Next() |> within
                 Expect.equal [ first; second ] [ Some(utf8 "one"); Some(utf8 "two") ] "what came before is read"
                 isCutOff "StreamBytes" (stream.Next())
                 Expect.isTrue (raised "again" (stream.Next()) :? IO.IOException) "and it does not turn into an end")
@@ -198,9 +198,9 @@ let tests =
                     }
                 ]
 
-            let stream = transport.StreamBytes(getBytes "/pushed") |> Served.within
-            Expect.equal (rest stream |> Served.within) [ utf8 "one"; utf8 "two" ] "each piece as it was pushed"
-            let answer = transport.SendBytes(getBytes "/whole") |> Served.within
+            let stream = transport.StreamBytes(getBytes "/pushed") |> within
+            Expect.equal (rest stream |> within) [ utf8 "one"; utf8 "two" ] "each piece as it was pushed"
+            let answer = transport.SendBytes(getBytes "/whole") |> within
             answer.Body.[0] <- 0uy
             Expect.sequenceEqual whole (utf8 "whole") "a client that writes in what it was given changes nothing here")
 
@@ -222,7 +222,7 @@ let tests =
                 let calling =
                     Async.StartAsTask(call transport "/a", cancellationToken = cancellation.Token)
 
-                Served.within (isRunning.Wait())
+                within (isRunning.Wait())
                 cancellation.Cancel()
                 isCancelled name calling
 

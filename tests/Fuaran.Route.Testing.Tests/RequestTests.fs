@@ -38,7 +38,7 @@ let private givenWith (options: LoopbackOptions) (request: HttpByteRequest) : Se
     }
 
     (Loopback.transport options (hostFor (Handed())) (tableOf [])).SendBytes request
-    |> Served.within
+    |> within
     |> ignore
 
     given.Value
@@ -49,7 +49,7 @@ let private linesOf (request: ServerRequest) = [ for header in request.Head.Head
 
 let private bodyOf (request: ServerRequest) : byte[] list =
     let rec next read =
-        match Served.within (request.ReadPiece()) with
+        match within (request.ReadPiece()) with
         | Some piece -> next (piece.ToArray() :: read)
         | None -> List.rev read
 
@@ -118,8 +118,7 @@ let tests =
                 for url in [ target; "http://app.example" + target; "HTTPS://app.example" + target ] do
                     Expect.equal (given (getBytes url)).Head.Target target url
 
-                    let answer =
-                        (transportOver (Handed()) textRow).SendBytes(getBytes url) |> Served.within
+                    let answer = (transportOver (Handed()) textRow).SendBytes(getBytes url) |> within
 
                     let direct =
                         Serve.request (hostFor (Handed())) (tableOf textRow) {
@@ -136,7 +135,7 @@ let tests =
                             }
                             ReadPiece = fun () -> async.Return None
                         }
-                        |> Served.within
+                        |> within
 
                     Expect.equal answer.StatusCode direct.Status $"{url} is answered as the target is"
 
@@ -250,7 +249,7 @@ let tests =
                     table
 
             let statusOf url (body: string) =
-                (transport.Send(HttpRequest.post url [] body) |> Served.within).StatusCode,
+                (transport.Send(HttpRequest.post url [] body) |> within).StatusCode,
                 (next "record" handed.Records).Outcome
 
             Expect.equal (statusOf "/a" "abc") (200, ServeOutcome.Answered) "within the limit"
@@ -275,9 +274,9 @@ let tests =
             Expect.sequenceEqual (bodyOf again |> Array.concat) body "every byte, in order"
 
             let kept = given (HttpByteRequest.post "/a" [] body)
-            let first = Served.within (kept.ReadPiece()) |> Option.get
+            let first = within (kept.ReadPiece()) |> Option.get
             Expect.sequenceEqual (first.ToArray()) body.[..16383] "the first piece while it is the last one read"
-            Served.within (kept.ReadPiece()) |> ignore
+            within (kept.ReadPiece()) |> ignore
             Expect.sequenceEqual (first.ToArray()) body.[16384..32767] "one that was kept holds the next")
 
         testCase "a client that sends again is counted by the flood stage once for each attempt" (fun () ->
@@ -352,7 +351,7 @@ let tests =
 
             match
                 HttpCall.send retry policy transport (HttpCall.ofRequest (HttpRequest.get "/a" []))
-                |> Served.within
+                |> within
             with
             | Ok response -> Expect.equal response.Body "at last" "the fourth attempt is served"
             | Error failure -> failtestf "%A" failure
