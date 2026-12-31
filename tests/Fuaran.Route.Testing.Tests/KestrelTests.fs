@@ -7,12 +7,17 @@ module Fuaran.Route.Testing.Tests.KestrelTests
 open System
 open Expecto
 open Fuaran.Route
+open Fuaran.Route.Testing
 open Fuaran.Route.Tests
 open Fuaran.Route.AspNetCore.Tests
 open Fuaran.Route.AspNetCore.Tests.Hosting
 open Fuaran.Route.AspNetCore.Tests.Wire
 open Fuaran.Route.Testing.Tests.InProcess
 open Fuaran.Transport
+open Microsoft.AspNetCore.Builder
+open Microsoft.AspNetCore.Http
+open Microsoft.AspNetCore.Http.Features
+open Microsoft.AspNetCore.Server.Kestrel.Core
 
 /// The lines Kestrel adds that the loopback does not.
 let private isKestrelsAlone (header: HeaderField) =
@@ -261,6 +266,147 @@ let tests =
                 ]
                 read
                 "and of the loopback")
+
+        testCase
+            "the table is handed a content of a request without the blanks at its ends, as Kestrel hands it over"
+            (fun () ->
+                /// A host that keeps the head of each request that it is asked about.
+                let keeping (host: ServeHost<string, string, string>) =
+                    let kept = Collections.Concurrent.ConcurrentQueue<RequestHead>()
+
+                    let identify (head: RequestHead) =
+                        kept.Enqueue head
+                        host.Stages.Identify head
+
+                    let take () =
+                        match kept.TryDequeue() with
+                        | true, head -> Some head
+                        | _ -> None
+
+                    {
+                        host with
+                            Stages = { host.Stages with Identify = identify }
+                    },
+                    take
+
+                let table =
+                    tableOf [
+                        {
+                            route "/a" (fun _ _ -> async.Return(Served.answerOf 200 "a")) with
+                                BodyBytes = 3UL
+                        }
+                    ]
+
+                let atKestrel, atLoopback = Handed(), Handed()
+                let kestrelHost, ofKestrel = keeping (hostOf atKestrel)
+                let loopbackHost, ofLoopback = keeping (hostFor atLoopback)
+                use running = mounted (options ()) kestrelHost table
+
+                let transport =
+                    Loopback.transport (Loopback.toHost "app.example") loopbackHost table
+
+                let handedOver (name: string) (head: RequestHead option) =
+                    head |> Option.map (fun head -> contentsOf name head.Headers)
+
+                /// The line, with those that the request needs beside it.
+                let linesWith (name: string) (content: string) = [
+                    for needed, usual in [ "Host", "app.example"; "Content-Length", "3" ] do
+                        if needed <> name then
+                            needed, usual
+
+                    name, content
+                ]
+
+                /// The bytes are written here, since a client could take the blanks off before it sends them.
+                let sendRaw (name: string) (content: string) =
+                    use connection = new Connection(running.Port)
+
+                    let lines =
+                        [ for name, content in linesWith name content -> $"{name}:{content}\r\n" ]
+                        |> String.concat ""
+
+                    connection.Send $"POST /a HTTP/1.1\r\n{lines}\r\nabc"
+                    (connection.Read() |> Option.get).Status, handedOver name (ofKestrel ())
+
+                let sendInProcess (name: string) (content: string) =
+                    let answer =
+                        HttpByteRequest.post "/a" (linesWith name content) (utf8 "abc")
+                        |> transport.SendBytes
+                        |> within
+
+                    answer.StatusCode, handedOver name (ofLoopback ())
+
+                // The server refuses this itself. Here it reaches the table, which refuses it too.
+                for content in [ "app example"; "app.example\tb" ] do
+                    Expect.equal (sendRaw "Host" content) (400, None) "a blank inside a host, over the socket"
+                    Expect.equal (sendInProcess "Host" content) (400, None) "and through the loopback"
+                    next "record" atLoopback.Records |> ignore
+
+                let contents = [
+                    "  a  ", "a"
+                    "\ta\t", "a"
+                    " \t a \t ", "a"
+                    "   ", ""
+                    "\t", ""
+                    "", ""
+                    "a  b", "a  b"
+                    "a\tb", "a\tb"
+                ]
+
+                let requests = [
+                    for name in [ "X-Any"; "Authorization"; "Cookie" ] do
+                        for content, read in contents do
+                            name, content, (200, Some [ read ])
+
+                    for content in [ " app.example "; "\tapp.example\t" ] do
+                        "Host", content, (200, Some [ "app.example" ])
+
+                    // None of these is declared, so the table refuses each before anybody is identified.
+                    for content in [ "  a  "; "   "; "\t"; "" ] do
+                        "Host", content, (400, None)
+
+                    for content in [ " 3 "; "\t3\t" ] do
+                        "Content-Length", content, (200, Some [ "3" ])
+                ]
+
+                for name, content, expected in requests do
+                    let what = $"%s{name}: %A{content}"
+                    Expect.equal (sendRaw name content) expected $"{what}, over the socket"
+                    Expect.equal (sendInProcess name content) expected $"{what}, through the loopback"
+
+                    Expect.equal
+                        (next "record" atLoopback.Records).Outcome
+                        (next "record" atKestrel.Records).Outcome
+                        $"{what}, as it is noted"
+
+                Expect.equal atKestrel.Records.Count 0 "the table was not asked what the server refused")
+
+        testCase "an address with a fragment is sent as a client of the base library sends it" (fun () ->
+            /// Answers the target of the request line, as it came.
+            let echo (context: HttpContext) : Threading.Tasks.Task =
+                context.Response.WriteAsync((context.Features.Get<IHttpRequestFeature>()).RawTarget)
+
+            use running =
+                startWith HttpProtocols.Http1 ignore (fun app -> app.Run(RequestDelegate echo))
+
+            let address = $"http://127.0.0.1:{running.Port}"
+            use client = new Net.Http.HttpClient(BaseAddress = Uri address)
+
+            for url, target in
+                [
+                    "/a#part", "/a"
+                    "/a?q=1#part", "/a?q=1"
+                    "/a#x?y", "/a"
+                    "/a#", "/a"
+                    "/a%23b?q=%23#part", "/a%23b?q=%23"
+                    address + "/a#part", "/a"
+                    address + "/a#x?y", "/a"
+                    address + "#part", "/"
+                    address + "?q=1#part", "/?q=1"
+                ] do
+                let sent: string = client.GetStringAsync url |> Async.AwaitTask |> within
+                Expect.equal sent target $"{url}, on the wire"
+                Expect.equal (RequestTests.given (getBytes url)).Head.Target sent $"{url}, through the loopback")
 
         testCase
             "a pushed body that raises is cut off after what was read, over a socket and through the loopback"

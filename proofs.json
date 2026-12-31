@@ -833,7 +833,7 @@
     {
       "id": "route-loopback-request",
       "level": "tested",
-      "statement": "Through `Fuaran.Route.Testing`, a request in process is decided, answered and noted as `Serve.request` says of the same request. The target is the text the client wrote, taken from a path or from an address, with nothing decoded, shortened or joined. Every header line is given in its order. A body is announced where the client announced none, and one that a line gives another length is not sent. What a client's request cannot say, a test can still send. A client that sends a call again is counted by the flood stage once for each attempt.",
+      "statement": "Through `Fuaran.Route.Testing`, a request in process is decided, answered and noted as `Serve.request` says of the same request. The target is the text the client wrote, taken from a path or from an address, with nothing decoded, shortened or joined, and without the fragment, which no client sends. Every header line is given in its order, without the spaces and tabs at the ends of its content. A body is announced where the client announced none, and one that a line gives another length is not sent. What a client's request cannot say, a test can still send. A client that sends a call again is counted by the flood stage once for each attempt.",
       "boundary": "The corpus, and the hostile targets the tests name. The loopback has no socket and exercises no parser of a web server: what a server refuses or changes before it hands a request over is not seen here. What a client's own transport does to an address is not seen either.",
       "evidence": {
         "family": "Loopback.Request",
@@ -843,6 +843,8 @@
           "a target is given as it was written, from a path and from an address",
           "what an address names and what it leaves out",
           "a Host line of the request wins, and a test can send none or two",
+          "a fragment is not sent, and a test can send one",
+          "a content is given without the blanks at its ends, and a test can send them",
           "header lines keep their order, and a body is announced after them",
           "a body is announced once, and one whose line says another length is not sent",
           "a body that no header announces is sent as one, and is counted",
@@ -893,14 +895,16 @@
     {
       "id": "route-loopback-as-kestrel",
       "level": "tested",
-      "statement": "The servings of the corpus are answered alike through the loopback and over a socket of Kestrel, but for the three that HTTP/1.1 cannot say, which are named. So are responses with and without a body, under `GET`, `HEAD` and a method no row takes, a body that is cut off, a content with spaces at its ends as the base library's client reads it, and a header line the server does not write.",
-      "boundary": "The corpus and the responses the tests name, over HTTP/1.1, on the version of Kestrel the tests run on. The `Date`, `Server` and `Transfer-Encoding` lines are left out of the comparison, and so is the order between names. Two responses to `HEAD` that never reach a client of Kestrel are named, and so is a header line with an empty content, which the adapter does not write. Over HTTP/2 that client keeps the spaces at the ends of a content.",
+      "statement": "The servings of the corpus are answered alike through the loopback and over a socket of Kestrel, but for the three that HTTP/1.1 cannot say, which are named. So are responses with and without a body, under `GET`, `HEAD` and a method no row takes, a body that is cut off, a content with spaces at its ends as the base library's client reads it, and a header line the server does not write. Of a request, the table is handed the same content where there are spaces and tabs at the ends of one, inside it or nothing else in it, and the target that the base library's client sends of an address with a fragment.",
+      "boundary": "The corpus and the responses the tests name, over HTTP/1.1, on the version of Kestrel the tests run on. The `Date`, `Server` and `Transfer-Encoding` lines are left out of the comparison, and so is the order between names. Two responses to `HEAD` that never reach a client of Kestrel are named, and so is a header line with an empty content, which the adapter does not write. A `Host` line with a blank inside it is refused by the server and here by the table, and is named. The contents of a request are compared on an ordinary name, `Host`, `Authorization`, `Cookie` and `Content-Length`. Over HTTP/2 the base library's client keeps the spaces at the ends of a content.",
       "evidence": {
         "family": "Loopback.Kestrel",
         "cases": [
           "every serving of the corpus is answered alike by Kestrel and by the loopback, or is named",
           "a response reaches a client of the loopback as it reaches one of Kestrel",
           "a content comes without the spaces at its ends, as a client of the base library reads it",
+          "the table is handed a content of a request without the blanks at its ends, as Kestrel hands it over",
+          "an address with a fragment is sent as a client of the base library sends it",
           "a pushed body that raises is cut off after what was read, over a socket and through the loopback",
           "a header line that Kestrel does not write fails the request through the loopback too"
         ],

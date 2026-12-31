@@ -65,18 +65,27 @@ let asClient: Served.Library<'principal, 'scope, 'requirement> =
 
 /// Send exactly the request of a vector, at the address that `urlOf` makes of its head. What a client's request cannot
 /// say, and nothing else, is changed as it is sent: the pieces of the body, that no line announces it or that one says a
-/// wrong length, and a target that is itself an address.
+/// wrong length, a target that is itself an address or has a `#` in it, and the blanks at the ends of a content.
 let exactly (urlOf: RequestHead -> string) : Served.Library<'principal, 'scope, 'requirement> =
     fun host served request -> async {
         let head = request.Head
-        let isAddress = not (isNull head.Target) && head.Target.StartsWith "http"
-        let isAnnounced = head.Headers |> List.exists (sameName "Content-Length")
+
+        let isTargetUnsaid =
+            not (isNull head.Target)
+            && (head.Target.StartsWith "http" || head.Target.Contains '#')
+
+        let areLinesUnsaid =
+            head.Headers
+            |> List.exists (fun header ->
+                sameName "Content-Length" header
+                || (not (isNull header.Content)
+                    && header.Content.Trim([| ' '; '\t' |]) <> header.Content))
 
         let asSent (sent: ServerRequest) = {
             Head = {
                 sent.Head with
-                    Target = if isAddress then head.Target else sent.Head.Target
-                    Headers = if isAnnounced then head.Headers else sent.Head.Headers
+                    Target = if isTargetUnsaid then head.Target else sent.Head.Target
+                    Headers = if areLinesUnsaid then head.Headers else sent.Head.Headers
                     UnannouncedBody = head.UnannouncedBody
             }
             ReadPiece = request.ReadPiece

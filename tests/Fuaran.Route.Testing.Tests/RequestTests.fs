@@ -25,7 +25,7 @@ let private open': Stages<string, string, string> = {
 }
 
 /// The request as the table was given it, and nothing served.
-let private givenWith (options: LoopbackOptions) (request: HttpByteRequest) : ServerRequest =
+let givenWith (options: LoopbackOptions) (request: HttpByteRequest) : ServerRequest =
     let mutable given = None
 
     let options = {
@@ -43,7 +43,7 @@ let private givenWith (options: LoopbackOptions) (request: HttpByteRequest) : Se
 
     given.Value
 
-let private given = givenWith (Loopback.toHost "app.example")
+let given = givenWith (Loopback.toHost "app.example")
 
 let private linesOf (request: ServerRequest) = [ for header in request.Head.Headers -> header.Field, header.Content ]
 
@@ -151,8 +151,6 @@ let tests =
                     "http://other.example/a", "/a", "other.example"
                     "http://other.example", "/", "other.example"
                     "http://other.example?q=1", "/?q=1", "other.example"
-                    "http://other.example/a#part", "/a#part", "other.example"
-                    "/a#part", "/a#part", "app.example"
                     "http://app.example@other.example/a@b", "/a@b", "other.example"
                     "http://user:word@other.example/a", "/a", "other.example"
                     "http://other.example:80/a", "/a", "other.example"
@@ -169,6 +167,89 @@ let tests =
                 let sent = given (getBytes url)
                 Expect.equal sent.Head.Target target $"the target of {url}"
                 Expect.equal (linesOf sent) [ "Host", host ] $"the host of {url}")
+
+        testCase "a fragment is not sent, and a test can send one" (fun () ->
+            for url, target, host in
+                [
+                    "/a#part", "/a", "app.example"
+                    "/a?q=1#part", "/a?q=1", "app.example"
+                    "/a#x?y", "/a", "app.example"
+                    "/a#x/../y#z", "/a", "app.example"
+                    "/a#", "/a", "app.example"
+                    "/a%23b?q=%23", "/a%23b?q=%23", "app.example"
+                    "/a%23b#part", "/a%23b", "app.example"
+                    "http://other.example/a#part", "/a", "other.example"
+                    "http://other.example#part", "/", "other.example"
+                    "http://other.example#x/y@z:80", "/", "other.example"
+                    "http://other.example?q=1#part", "/?q=1", "other.example"
+                    "a#b", "a", "app.example"
+                    "#b", "", "app.example"
+                    "//b#c", "//b", "app.example"
+                    "ftp://other.example/a#b", "ftp://other.example/a", "app.example"
+                ] do
+                let sent = given (getBytes url)
+                Expect.equal (sent.Head.Target, linesOf sent) (target, [ "Host", host ]) url
+
+            let answer (asSent: ServerRequest -> ServerRequest) =
+                let options = {
+                    Loopback.toHost "app.example" with
+                        AsSent = asSent
+                }
+
+                (Loopback.transport options (hostFor (Handed())) (tableOf textRow)).SendBytes(getBytes "/b#part")
+                |> within
+                |> _.StatusCode
+
+            Expect.equal (answer id) 200 "the row of the path answers"
+
+            let withFragment (sent: ServerRequest) = {
+                sent with
+                    Head.Target = sent.Head.Target + "#part"
+            }
+
+            Expect.equal (answer withFragment) 404 "no row answers a target that has one")
+
+        testCase "a content is given without the blanks at its ends, and a test can send them" (fun () ->
+            let lines = [
+                "X", "  a  "
+                "X", "\ta b\t"
+                "Authorization", " \tBearer  a\tb\t "
+                "Cookie", " a=1"
+                "X", " \t "
+                "X", ""
+                "X", "\u00a0a\u000b"
+                "host", " own.example\t"
+                "content-length", "\t3 "
+                "X", null
+            ]
+
+            let bare = [
+                "X", "a"
+                "X", "a b"
+                "Authorization", "Bearer  a\tb"
+                "Cookie", "a=1"
+                "X", ""
+                "X", ""
+                "X", "\u00a0a\u000b"
+                "host", "own.example"
+                "content-length", "3"
+                "X", null
+            ]
+
+            let request = HttpByteRequest.post "/a" lines (utf8 "abc")
+            Expect.equal (linesOf (given request)) bare "every line, in its order, and none added"
+
+            let asWritten (sent: ServerRequest) = {
+                sent with
+                    Head.Headers = [ for name, content in lines -> { Field = name; Content = content } ]
+            }
+
+            let options = {
+                Loopback.toHost "app.example" with
+                    AsSent = asWritten
+            }
+
+            Expect.equal (linesOf (givenWith options request)) lines "a test sends them as they are")
 
         testCase "a Host line of the request wins, and a test can send none or two" (fun () ->
             let hosts (options: LoopbackOptions) (url: string) (lines: (string * string) list) =

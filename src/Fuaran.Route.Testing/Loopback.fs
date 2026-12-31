@@ -13,7 +13,8 @@ type LoopbackOptions = {
     /// address of a client does. With none, such a request has no `Host` line.
     Host: string option
     /// The last change to a request before the table is given it: `id`, or what a client's request cannot say, such as a
-    /// body in pieces, a body that no header announces, or a target that is itself an address.
+    /// body in pieces, a body that no header announces, a target that is itself an address or has a `#` in it, or a content
+    /// with spaces at its ends.
     AsSent: ServerRequest -> ServerRequest
 }
 
@@ -21,7 +22,7 @@ type LoopbackOptions = {
 [<RequireQualifiedAccess>]
 module Loopback =
 
-    /// Requests for this host, sent as the client wrote them.
+    /// Requests for this host, sent as a client sends them.
     let toHost (name: string) : LoopbackOptions = { Host = Some name; AsSent = id }
 
     /// The request with no line that announces its body, as HTTP/2 allows: for `LoopbackOptions.AsSent`.

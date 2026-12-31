@@ -400,7 +400,16 @@ the adapter depends on a client's seam, and it is for tests alone.
 
 **The address is cut as text.** The `Uri` of the base library removes dot segments and decodes, so a hostile target would be
 repaired on the way and every test of it would pass. An address with no path gets `/`, since HTTP cannot say an empty
-target and every client writes that. A fragment is not removed: most clients would, and here it is seen, since no row answers.
+target and every client writes that.
+
+**A fragment is dropped, and the spaces and tabs at the ends of a request's contents are taken off.** The loopback
+sends what a client sends, and asks the table only what a server would hand it. HTTP has no place for a fragment, and Kestrel
+takes those spaces off before the table sees a line. Kept, either would be refused here and served outside: a link with a
+fragment, or a credential read from a file with a space at its end. Both are cut before the test's own change to the request,
+so a test can still send either.
+
+- *The cut is at the first `#` of any address*, also of one that is neither absolute nor a path. A client that sends such an
+  address at all sends no fragment with it.
 
 **The host is the request's own, then the address's, then the test's.** A client that is set up for another host then fails
 here as it would outside. The host the test names stands for the base address of a client that calls by path. The user and

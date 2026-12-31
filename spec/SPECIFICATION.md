@@ -849,21 +849,24 @@ what the client is answered from the response.
 
 ### 15.1 The request
 
-- The **target** is what the client wrote, and nothing in it is decoded, shortened or joined. An address that begins with
-  `http://` or `https://`, in either case, has its authority up to the first `/`, `?` or `#`, and the target is all that
-  follows. Where that does not begin with `/`, as after `http://app.example`, a `/` is put before it, as every client does.
-  A `#` and what follows it stay in the target, and a path with one is answered by no row. Any other address is a target as
-  it stands, `//b` and one of another scheme among them.
+- **A fragment is not sent**: the first `#` of an address and all that follows it are left out before anything else is read,
+  as every client does. That holds for every address, whatever it begins with. An escaped `%23` stays.
+- The **target** is what is left as the client wrote it, and nothing in it is decoded, shortened or joined. An address that
+  begins with `http://` or `https://`, in either case, has its authority up to the first `/` or `?`, and the target is all
+  that follows. Where that does not begin with `/`, as after `http://app.example`, a `/` is put before it, as every client
+  does. Any other address is a target as it stands, `//b` and one of another scheme among them.
 - The **host** is, in this order: the `Host` lines of the request, however many; else the authority of the address, without a
   user and without the usual port of its scheme; else the host the test names; else there is no line. An added line stands
   first.
-- The other **header lines** are given as the client wrote them, in their order.
+- The other **header lines** are given as the client wrote them, in their order. **The spaces and tabs at the ends of a
+  content are taken off**, of a `Host` or a `Content-Length` line too, and none inside it, as Kestrel takes them off before
+  it hands a line over (section 13.1). So a content of nothing else is handed over empty.
 - A **body** that the client gave and that no `Content-Length` or `Transfer-Encoding` line announces is announced by a
   `Content-Length` line, which is added last. A `Content-Length` line that says another length than the body has is an
   error of the client, and the call raises.
 - A body comes in pieces of at most 16384 bytes, each in the same bytes as the one before it (section 12.1).
 - A test can change the request last, as it is given to the table. So it can send what a client cannot say: a body in other
-  pieces, one that no header announces, a wrong length, or no host.
+  pieces, one that no header announces, a wrong length, no host, a `#` in the target, or spaces at the ends of a content.
 
 ### 15.2 The response
 
@@ -887,9 +890,10 @@ what the client is answered from the response.
 ### 15.3 What this does not do
 
 - **It is no web server and exercises no parser of one.** What section 13.2 says that Kestrel refuses comes through here, and
-  is refused by the table or is served. Kestrel also groups the header lines of a request by name and takes spaces from the
-  ends of a content; here they stay as they were sent.
-- It is not the client's own transport either, which may change an address before it sends it.
+  is refused by the table or is served. A `Host` line with a space inside it, for one, is refused here by the table and there
+  by the server. Kestrel also groups the header lines of a request by name; here they stay in the order they were sent in.
+- It is not the client's own transport either, which may change an address before it sends it. The base library's client
+  removes dot segments and joins a path to its base address, and takes `//b` for a host.
 - It adds no `Date`, `Server` or `Transfer-Encoding` line.
 - It has no register of pushed responses, so none is closed by a key.
 - It has no least rate of reading. A reader that stops and does not leave holds the function that pushes for ever.

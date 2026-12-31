@@ -12,15 +12,35 @@ open System.Threading.Tasks
 open Fuaran.Route
 open Fuaran.Transport
 
+/// A header line, as both ends of a connection read one.
+module internal Line =
+
+    /// A content without the spaces and tabs at its ends, which HTTP/1.1 takes for no part of it. None stays none:
+    /// what becomes of a line that has no content is for the table to say.
+    let bare (content: string) : string =
+        match content with
+        | null -> null
+        | _ -> content.Trim([| ' '; '\t' |])
+
 /// The request a client sends, as a server hands it over.
 module internal Incoming =
 
     let private sizeOfPiece = 16384
 
     /// The host an absolute address names, and its target: what follows the authority, as it is written. An address that
-    /// is not absolute is a target, and names no host. **Nothing here reads an address as a `Uri` does**: that removes dot
-    /// segments and decodes, and the decision would be asked about another target than the one that was written.
+    /// is not absolute is a target, and names no host. The first `#` of any address and all that follows it are left out,
+    /// since a client keeps a fragment to itself; an escaped one, `%23`, is a part of the target. **Nothing here reads an
+    /// address as a `Uri` does**: that removes dot segments and decodes, and the decision would be asked about another
+    /// target than the one that was written.
     let private split (address: string) : string option * string =
+        let address =
+            match address with
+            | null -> null
+            | _ ->
+                match address.IndexOf '#' with
+                | -1 -> address
+                | at -> address.Substring(0, at)
+
         [ "http://", ":80"; "https://", ":443" ]
         |> List.tryFind (fun (scheme, _) ->
             not (isNull address)
@@ -31,7 +51,7 @@ module internal Incoming =
                 let rest = address.Substring scheme.Length
 
                 let authority, target =
-                    match rest.IndexOfAny [| '/'; '?'; '#' |] with
+                    match rest.IndexOfAny [| '/'; '?' |] with
                     | -1 -> rest, ""
                     | at -> rest.Substring(0, at), rest.Substring at
 
@@ -70,14 +90,17 @@ module internal Incoming =
         }
 
     /// The request, with the lines a client adds: a `Host` line before the others where there is none, and a
-    /// `Content-Length` line after them where there is a body that no line announces. It raises where a `Content-Length`
-    /// line says another length than the body has, since no client could send that.
+    /// `Content-Length` line after them where there is a body that no line announces. No content has the spaces and tabs at
+    /// its ends that a server takes off. It raises where a `Content-Length` line says another length than the body has,
+    /// since no client could send that.
     let request (host: string option) (request: HttpByteRequest) : ServerRequest =
         let named, target = split request.Url
         let body = defaultArg request.Body [||]
 
+        let lines = [ for name, content in request.Headers -> name, Line.bare content ]
+
         let contents name =
-            request.Headers |> List.filter (fst >> Headers.sameName name) |> List.map snd
+            lines |> List.filter (fst >> Headers.sameName name) |> List.map snd
 
         let lengths = contents "Content-Length"
 
@@ -95,7 +118,7 @@ module internal Incoming =
                         for host in named |> Option.orElse host |> Option.toList do
                             { Field = "Host"; Content = host }
 
-                    for name, content in request.Headers do
+                    for name, content in lines do
                         { Field = name; Content = content }
 
                     if request.Body.IsSome && lengths.IsEmpty && (contents "Transfer-Encoding").IsEmpty then
@@ -203,7 +226,8 @@ module internal Outgoing =
         }
 
     /// Begin the answer to a request with this method, as a client reads it: without the lines that are the server's, and
-    /// without the spaces and tabs at the ends of a content, which a client of HTTP/1.1 takes for none of it; with the length of a body that is all there, and with no body where the method or the status has none. What would
+    /// without the spaces and tabs at the ends of a content, which a client of HTTP/1.1 takes for none of it; with the
+    /// length of a body that is all there, and with no body where the method or the status has none. What would
     /// push one is then not run.
     let rec begin'
         (host: ServeHost<'principal, 'scope, 'requirement>)
@@ -243,7 +267,7 @@ module internal Outgoing =
                 response.Status
                 [
                     for line in lines do
-                        line.Field, line.Content.Trim([| ' '; '\t' |])
+                        line.Field, Line.bare line.Content
 
                     for length in Option.toList length do
                         "Content-Length", string length
