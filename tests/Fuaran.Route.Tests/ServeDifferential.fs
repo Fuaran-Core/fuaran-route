@@ -28,13 +28,13 @@ type private Act =
 
 /// What a read was told. A piece is named by the place of its read, so a piece that is not the one that came is seen.
 [<RequireQualifiedAccess>]
-type private Told' =
+type private ReadTold =
     | Piece of number: int * length: int
     | End
     | Stopped
 
 /// What each read was told, and whether the request was refused.
-type private Reader = uint64 -> Act list -> Told' list * bool
+type private Reader = uint64 -> Act list -> ReadTold list * bool
 
 /// A piece with a length and no bytes behind it, so that the longest there can be costs nothing.
 type private Sized(number: int, length: int) =
@@ -147,11 +147,11 @@ let private shippedReader: Reader =
                         let mutable sized = Unchecked.defaultof<Sized>
 
                         if MemoryMarshal.TryGetMemoryManager<byte, Sized>(piece, &sized) then
-                            Told'.Piece(sized.Number, piece.Length)
+                            ReadTold.Piece(sized.Number, piece.Length)
                         else
                             failtest "a piece that no server gave"
-                    | BodyRead.End -> Told'.End
-                    | BodyRead.Stopped -> Told'.Stopped
+                    | BodyRead.End -> ReadTold.End
+                    | BodyRead.Stopped -> ReadTold.Stopped
         ]
 
         answer.TrySetResult(answerOf 200 "") |> ignore
@@ -177,10 +177,10 @@ let private oracleReader: Reader =
         said
         |> List.choose (fun said ->
             match said with
-            | BodyModel.SPiece piece -> Some(Told'.Piece(piece.content, int piece.size))
-            | BodyModel.SEnd -> Some Told'.End
+            | BodyModel.SPiece piece -> Some(ReadTold.Piece(piece.content, int piece.size))
+            | BodyModel.SEnd -> Some ReadTold.End
             | BodyModel.SPastLimit
-            | BodyModel.SStopped -> Some Told'.Stopped
+            | BodyModel.SStopped -> Some ReadTold.Stopped
             | BodyModel.SNothing -> None),
         List.contains BodyModel.SPastLimit said
 
@@ -227,7 +227,7 @@ let private overActs (reader: Reader) (tally: Tally) (seed: int) (count: int) : 
                 told
                 |> List.sumBy (fun told ->
                     match told with
-                    | Told'.Piece(_, length) -> uint64 length
+                    | ReadTold.Piece(_, length) -> uint64 length
                     | _ -> 0UL)
 
             if refused then
@@ -247,8 +247,8 @@ let private overActs (reader: Reader) (tally: Tally) (seed: int) (count: int) : 
 
             for told in told do
                 match told with
-                | Told'.Piece(_, 0) -> reach tally "an empty piece handed on"
-                | Told'.Piece(_, Int32.MaxValue) -> reach tally "the longest piece handed on"
+                | ReadTold.Piece(_, 0) -> reach tally "an empty piece handed on"
+                | ReadTold.Piece(_, Int32.MaxValue) -> reach tally "the longest piece handed on"
                 | _ -> ()
 
             for act, next in List.pairwise acts do
@@ -259,8 +259,8 @@ let private overActs (reader: Reader) (tally: Tally) (seed: int) (count: int) : 
 
             if
                 refused
-                && List.last told = Told'.Stopped
-                && List.length (List.filter ((=) Told'.Stopped) told) > 1
+                && List.last told = ReadTold.Stopped
+                && List.length (List.filter ((=) ReadTold.Stopped) told) > 1
             then
                 reach tally "read after the refusal"
 
@@ -271,7 +271,7 @@ let private overActs (reader: Reader) (tally: Tally) (seed: int) (count: int) : 
     ]
 
 /// Copies of the reader, each with a mistake: what is done with a piece that is larger than what is left.
-let private mistakenReader (onLarger: uint64 -> int * int -> Told' * uint64 * bool) : Reader =
+let private mistakenReader (onLarger: uint64 -> int * int -> ReadTold * uint64 * bool) : Reader =
     fun limit acts ->
         let mutable left = limit
         let mutable refused = false
@@ -280,21 +280,21 @@ let private mistakenReader (onLarger: uint64 -> int * int -> Told' * uint64 * bo
         let told = [
             for number, act in List.indexed acts do
                 match act, ending with
-                | Act.Answered, _ -> ending <- Some Told'.Stopped
+                | Act.Answered, _ -> ending <- Some ReadTold.Stopped
                 | Act.Reads _, Some said -> said
                 | Act.Reads None, None ->
-                    ending <- Some Told'.End
-                    Told'.End
+                    ending <- Some ReadTold.End
+                    ReadTold.End
                 | Act.Reads(Some length), None when uint64 length <= left ->
                     left <- left - uint64 length
-                    Told'.Piece(number, length)
+                    ReadTold.Piece(number, length)
                 | Act.Reads(Some length), None ->
                     let said, rest, isRefused = onLarger left (number, length)
                     left <- rest
                     refused <- isRefused
 
                     if isRefused then
-                        ending <- Some Told'.Stopped
+                        ending <- Some ReadTold.Stopped
 
                     said
         ]
@@ -386,7 +386,7 @@ let private expectedOf (case: Case<string, int, int>) : Found<string, int> =
         said
         |> List.choose (fun said ->
             match said with
-            | Told'.Piece(number, _) -> Some pieces.[number]
+            | ReadTold.Piece(number, _) -> Some pieces.[number]
             | _ -> None),
         isPast
 
@@ -673,11 +673,11 @@ let tests =
         for mistake, onLarger in
             [
                 "that hands on the piece that goes past the limit",
-                fun _ (number, length) -> Told'.Piece(number, length), 0UL, true
+                fun _ (number, length) -> ReadTold.Piece(number, length), 0UL, true
                 "that hands on the part of a piece that fits",
-                fun left (number, _) -> Told'.Piece(number, int left), 0UL, true
-                "that leaves a piece out and reads on", fun left _ -> Told'.End, left, false
-                "that ends a body at the limit and refuses nothing", fun _ _ -> Told'.End, 0UL, false
+                fun left (number, _) -> ReadTold.Piece(number, int left), 0UL, true
+                "that leaves a piece out and reads on", fun left _ -> ReadTold.End, left, false
+                "that ends a body at the limit and refuses nothing", fun _ _ -> ReadTold.End, 0UL, false
             ] do
             testCase (sprintf "a reader %s fails the comparison" mistake) (fun () ->
                 Expect.isNonEmpty
@@ -685,7 +685,7 @@ let tests =
                     "it disagrees with the oracle")
 
         testCase "a copy of the reader with no mistake passes the comparison" (fun () ->
-            none (overActs (mistakenReader (fun left _ -> Told'.Stopped, left, true)) (Tally()) seeds.Head 1000))
+            none (overActs (mistakenReader (fun left _ -> ReadTold.Stopped, left, true)) (Tally()) seeds.Head 1000))
 
         for seed in seeds do
             testCase

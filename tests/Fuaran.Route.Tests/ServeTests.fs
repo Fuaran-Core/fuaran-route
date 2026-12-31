@@ -185,9 +185,6 @@ let private start host served request =
 
 let private answerTo (serving: Task<Response>) = Async.AwaitTask serving |> within
 
-/// Everything that is public in a type of the library and can hold a value of another type.
-let private constructorsOf (sought: Type) = sought.GetConstructors()
-
 let private timeTests =
     testList "time" [
         testCase "a handler that ignores its cancellation and never answers is answered for at the limit" (fun () ->
@@ -1094,7 +1091,7 @@ let private bindingTests =
                     typedefof<RowBinding<_, _, _>>
                     typeof<RequestBody>
                 ] do
-                Expect.isEmpty (constructorsOf sealedType) sealedType.Name
+                Expect.isEmpty (sealedType.GetConstructors()) sealedType.Name
                 Expect.isTrue sealedType.IsSealed sealedType.Name
 
                 Expect.isFalse

@@ -555,7 +555,8 @@ when something raised.
 
 - The **head** of section 8, as the server received it.
 - A function that **reads the next piece** of the body, and answers the piece, or that the body has ended. It hands over
-  what arrives and does not count it. A piece may be empty.
+  what arrives and does not count it. A piece may be empty. Its bytes stay as they are until the next is asked for, so
+  what keeps them longer copies them.
 
 A server is answered a **response** and writes it. How a body is framed, compression, and closing a connection are the
 server's.
