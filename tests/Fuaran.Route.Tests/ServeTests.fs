@@ -443,6 +443,48 @@ let private bodyTests =
             Expect.equal (within (leaked.Task.Result.Read())) BodyRead.Stopped "a read after the answer"
             Expect.equal reads 0 "the server was not asked")
 
+        testCase
+            "an inbound row that needs approval is answered without its body being read or its verifier asked"
+            (fun () ->
+                let handed = Handed()
+                let used = ResizeArray<string>()
+
+                let served =
+                    bound
+                        inboundRow
+                        (fun admission bytes ->
+                            used.Add "the verifier"
+                            notAsked admission bytes)
+                        (fun _ _ ->
+                            used.Add "the handler"
+                            async.Return(answerOf 200 "served"))
+
+                let host =
+                    hostOf (ManualTime()) handed
+                    |> waitingFor (fun _ -> async.Return(answerOf 202 "waiting"))
+
+                let response =
+                    Serve.request host served {
+                        Head = head
+                        ReadPiece =
+                            fun () ->
+                                used.Add "the body"
+                                async.Return None
+                    }
+                    |> within
+
+                // Noted rather than raised: what a verifier or a read raises is answered as a failure and fails no test.
+                Expect.equal (List.ofSeq used) [] "nothing of the request was read, verified or handled"
+                Expect.equal response.Status 202 "what was asked for approval answered"
+
+                match response.Body with
+                | ResponseBody.Whole bytes -> Expect.equal (textOf bytes) "waiting" "with its own body"
+                | other -> failtestf "%A" other
+
+                let record = handed.NextRecord()
+                Expect.equal record.Verdict (Some ServeVerdict.NeedsApproval) "the verdict"
+                Expect.equal record.Outcome ServeOutcome.Answered "answered, and not refused")
+
         testCase "a handler ended by the limit reads nothing afterwards, and a read that waits is given up" (fun () ->
             let time = ManualTime()
             let leaked = TaskCompletionSource<RequestBody>()
