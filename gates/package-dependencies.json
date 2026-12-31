@@ -1,0 +1,11 @@
+{
+  "kind": "packageDependencies",
+  "$comment": "Every package this repository publishes, each with all it depends on, by id. run.ps1 holds each packed nuspec to its row, and the publish workflow pushes one package for each row. A new package adds a row here and a project under src/.",
+  "packages": [
+    {
+      "id": "Fuaran.Route",
+      "dependencies": ["FSharp.Core"],
+      "frameworkReferences": []
+    }
+  ]
+}

@@ -1,7 +1,8 @@
 name: Publish packages
 
-# Pushes Fuaran.Route to nuget.org on a `v*` tag, by Trusted Publishing: a short-lived key from the workflow's own
-# identity, and no secret. A run by hand on a branch rehearses the gate and the pack, and logs in to nothing.
+# Pushes every package of this repository to nuget.org on a `v*` tag, by Trusted Publishing: a short-lived key from the
+# workflow's own identity, and no secret. A run by hand on a branch rehearses the gate and the pack, and logs in to
+# nothing. The packages are the rows of gates/package-dependencies.json, which the gate holds to the projects.
 
 on:
   push:
@@ -42,7 +43,18 @@ jobs:
         run: ./run.ps1
 
       - name: Pack
-        run: dotnet pack src/Fuaran.Route/Fuaran.Route.fsproj -c Release -o "$GITHUB_WORKSPACE/artifacts/release" --nologo
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $PWD 'artifacts/release'
+          # A project that is not packable packs nothing.
+          foreach ($project in Get-ChildItem src -Recurse -File -Filter '*.*proj') {
+            dotnet pack $project.FullName -c Release -o $out --nologo
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $expected = @((Get-Content gates/package-dependencies.json -Raw | ConvertFrom-Json).packages).Count
+          $packages = @(Get-ChildItem $out -Filter '*.nupkg')
+          if ($expected -eq 0 -or $packages.Count -ne $expected) { throw "expected $expected package(s) in artifacts/release/, found $($packages.Count)" }
 
       - name: NuGet login (OIDC to a temporary API key)
         if: startsWith(github.ref, 'refs/tags/v')
@@ -55,14 +67,12 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        shell: pwsh
         run: |
-          shopt -s nullglob
-          packages=("$GITHUB_WORKSPACE"/artifacts/release/Fuaran.Route.[0-9]*.nupkg)
-          if [ ${#packages[@]} -ne 1 ]; then
-            echo "expected one package in artifacts/release/, found ${#packages[@]}" >&2
-            exit 1
-          fi
-          dotnet nuget push "${packages[0]}" \
-            --source https://api.nuget.org/v3/index.json \
-            --api-key "$NUGET_API_KEY" \
-            --skip-duplicate
+          $ErrorActionPreference = 'Stop'
+          $packages = @(Get-ChildItem artifacts/release -Filter '*.nupkg')
+          if ($packages.Count -eq 0) { throw 'no package in artifacts/release/' }
+          foreach ($package in $packages) {
+            dotnet nuget push $package.FullName --source https://api.nuget.org/v3/index.json --api-key $env:NUGET_API_KEY --skip-duplicate
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
