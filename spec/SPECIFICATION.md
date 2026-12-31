@@ -617,7 +617,8 @@ A surface can be served when its bindings have no fault. Every fault is told, in
 2. The row's time begins (section 12.6). Where it is zero, it is over, and nothing is asked.
 3. The admission step. Where it refuses, that is answered.
 4. Where approval is needed, the application's function is asked, with the approval, and what it answers is the
-   response. The handler does not run, and the body is not read.
+   response. The handler does not run, and the body is not read. On an inbound row the approval is asked before the
+   body is read or verified, so a request that needs approval is answered without its bytes being read.
 5. For an inbound row, the whole body is read under the limit, and the verifier is asked, with the admission and the
    bytes. A verifier that does not verify them refuses the request with `notVerified`.
 6. The handler is given the admission and the reader, and what it answers is the response. After a verifier, what it
