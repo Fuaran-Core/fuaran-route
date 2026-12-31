@@ -99,6 +99,27 @@ let tests =
             Expect.equal (ask "orders.write" [ "bearer ann" ]) (401, "") "the whole line counts"
             Expect.equal (ask "orders.write" [ "Bearer ann"; "Bearer ann" ]) (401, "") "two lines name nobody"
 
+            // A row that anyone may call takes a bad credential for nobody, and a stage says which it was.
+            let identified (lines: string list) =
+                (TestStages.ofTable callers).Identify {
+                    Method = "GET"
+                    Target = "/a"
+                    Headers = [
+                        for line in lines ->
+                            {
+                                Field = "Authorization"
+                                Content = line
+                            }
+                    ]
+                    UnannouncedBody = false
+                }
+                |> within
+
+            Expect.equal (identified [ "Bearer bob" ]) (Identity.Identified "bob") "a caller in the table"
+            Expect.equal (identified []) Identity.Anonymous "nothing was presented"
+            Expect.equal (identified [ "Bearer eve" ]) Identity.Refused "what was presented is not good"
+            Expect.equal (identified [ "Bearer ann"; "Bearer ann" ]) Identity.Refused "nor are two"
+
             for twice in
                 [
                     [ callers.[0]; callers.[0] ]
