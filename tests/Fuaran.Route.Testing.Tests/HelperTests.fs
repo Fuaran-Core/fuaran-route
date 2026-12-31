@@ -220,4 +220,103 @@ let tests =
             Expect.isFalse delay.IsCompleted "a delay of the system goes by it"
             time.Advance second
             within (Async.AwaitTask delay))
+
+        testCase "a wait is refused as the system's timers refuse it, and a disposed timer is not set" (fun () ->
+            let time = ManualTime()
+            let second = TimeSpan.FromSeconds 1.
+            let once = Timeout.InfiniteTimeSpan
+
+            for clock in [ time :> TimeProvider; TimeProvider.System ] do
+                let create due =
+                    clock.CreateTimer(TimerCallback ignore, null, due, once)
+
+                let areRefused (when': string) (wait: TimeSpan -> unit) =
+                    for refused in [ TimeSpan.FromSeconds -5.; TimeSpan.FromMilliseconds 4294967295. ] do
+                        Expect.throwsT<ArgumentOutOfRangeException> (fun () -> wait refused) $"{when'}: {refused}"
+
+                areRefused "a new timer" (create >> ignore)
+                let timer = create second
+                areRefused "one that waits" (fun due -> timer.Change(due, once) |> ignore)
+                timer.Dispose()
+                areRefused "one that is disposed" (fun due -> timer.Change(due, once) |> ignore)
+                Expect.isFalse (timer.Change(second, once)) "a disposed timer is not set"
+
+            Expect.equal time.Waiting 0 "and does not wait"
+
+            Expect.throwsT<ArgumentOutOfRangeException>
+                (fun () -> time.Advance(TimeSpan.FromTicks -1L))
+                "the clock does not go back")
+
+        testCase "a wait of zero is over when the clock is next moved, by nothing if need be" (fun () ->
+            let time = ManualTime()
+            let mutable came = 0
+
+            use _ =
+                time.CreateTimer((fun _ -> came <- came + 1), null, TimeSpan.Zero, Timeout.InfiniteTimeSpan)
+
+            Expect.equal (came, time.Waiting) (0, 1) "it waits"
+            time.Advance TimeSpan.Zero
+            Expect.equal (came, time.Waiting) (1, 0) "and has run")
+
+        testCase "timers run in the order of their times, each while the clock reads its own" (fun () ->
+            let start = DateTimeOffset(2030, 1, 2, 3, 4, 5, TimeSpan.Zero)
+            let time = ManualTime start
+            let ran = ResizeArray()
+
+            let after (seconds: float) (act: unit -> unit) =
+                time.CreateTimer((fun _ -> act ()), null, TimeSpan.FromSeconds seconds, Timeout.InfiniteTimeSpan)
+
+            /// Read the clock from another thread, which a timer that ran inside the clock's lock would not let end.
+            let note (name: string) () =
+                let now = Task.Run(fun () -> time.GetUtcNow() - start) |> Async.AwaitTask |> within
+                ran.Add(name, now.TotalSeconds)
+
+            use changed = after 9. (note "created first, set last")
+            use _ = after 3. (note "third")
+            use _ = after 2. (note "created second")
+            use stopped = after 4. (note "stopped on the way")
+
+            use _ =
+                after 1. (fun () ->
+                    note "first" ()
+                    stopped.Dispose()
+                    after 1.5 (note "set on the way") |> ignore
+                    after 4.5 (note "set past the end") |> ignore)
+
+            changed.Change(TimeSpan.FromSeconds 2., Timeout.InfiniteTimeSpan) |> ignore
+            time.Advance(TimeSpan.FromSeconds 5.)
+
+            Expect.sequenceEqual
+                ran
+                [
+                    "first", 1.
+                    "created first, set last", 2.
+                    "created second", 2.
+                    "set on the way", 2.5
+                    "third", 3.
+                ]
+                "what ran, and what the clock read"
+
+            Expect.equal (time.GetUtcNow() - start) (TimeSpan.FromSeconds 5.) "the clock was moved all the way"
+            Expect.equal time.Waiting 1 "and one still waits"
+            ran.Clear()
+            time.Advance(TimeSpan.FromSeconds 0.5)
+            Expect.sequenceEqual ran [ "set past the end", 5.5 ] "for its own time"
+
+            // What a timer does to the clock while it runs.
+            ran.Clear()
+            use _ = after 1. (fun () -> time.Advance(TimeSpan.FromSeconds 10.))
+            use _ = after 2. (note "due while another moves the clock")
+            time.Advance(TimeSpan.FromSeconds 3.)
+            Expect.sequenceEqual ran [ "due while another moves the clock", 7.5 ] "it runs once, at its time"
+            Expect.equal (time.GetUtcNow() - start) (TimeSpan.FromSeconds 16.5) "and the clock does not go back"
+
+            ran.Clear()
+            use _ = after 1. (fun () -> failwith "a timer raised")
+            use _ = after 2. (note "after one that raised")
+
+            Expect.throwsT<Exception> (fun () -> time.Advance(TimeSpan.FromSeconds 3.)) "what a timer raises is raised"
+            Expect.equal (time.GetUtcNow() - start) (TimeSpan.FromSeconds 17.5) "the clock stands at its time"
+            time.Advance(TimeSpan.FromSeconds 1.)
+            Expect.sequenceEqual ran [ "after one that raised", 18.5 ] "and the next is not lost")
     ]

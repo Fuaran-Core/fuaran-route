@@ -870,6 +870,8 @@ what the client is answered from the response.
 - Header lines are given as the handler wrote them, without `Content-Length`, `Transfer-Encoding` and `Connection`. A body of
   bytes has its length in a `Content-Length` line, which is added last. So has one that is left out of a response to `HEAD`,
   if it is not empty.
+- **The spaces and tabs at the ends of a content are taken off**, and none inside it. Kestrel writes them, and a client of
+  HTTP/1.1 takes them for no part of the content.
 - A response to `HEAD`, or with the status 204, 205 or 304, has no body, and a function that pushes is not run.
 - A header line with a character that is neither a tab nor from U+0020 to U+007E makes the response a 500 with none of the
   handler's lines, as Kestrel does (section 13.4). The application is told as of a failure.
@@ -885,10 +887,28 @@ what the client is answered from the response.
 ### 15.3 What this does not do
 
 - **It is no web server and exercises no parser of one.** What section 13.2 says that Kestrel refuses comes through here, and
-  is refused by the table or is served. Kestrel also groups header lines by name; here they stay as they were sent.
+  is refused by the table or is served. Kestrel also groups the header lines of a request by name and takes spaces from the
+  ends of a content; here they stay as they were sent.
 - It is not the client's own transport either, which may change an address before it sends it.
 - It adds no `Date`, `Server` or `Transfer-Encoding` line.
 - It has no register of pushed responses, so none is closed by a key.
 - It has no least rate of reading. A reader that stops and does not leave holds the function that pushes for ever.
 - A response to `HEAD` for which the handler gave bytes with the status 204 or 205 is answered here, with no length. Over
   the adapter the connection ends with no response.
+- A header line for which the handler gave an empty content is given here, as section 13.4 has it. The adapter leaves it out,
+  unless a line of the same name was written before it.
+- It answers as over HTTP/1.1. Over HTTP/2 the base library's client keeps the spaces at the ends of a content.
+
+### 15.4 The clock
+
+`ManualTime` is the time of a host in a test. It stands still until the test moves it, and **a timer runs only while it is
+moved**.
+
+- Moving it runs what comes due by then, before it returns: in the order of the times, and in the order of creation where two
+  times are one. While a timer runs the clock reads the time of that timer. Then the clock stands at the end of the move.
+- A timer that is set on the way runs in the same move if it comes due in it, and one that is stopped on the way does not run.
+- A wait of zero is over at the next move, which can be one of zero. The system's clock would run it at once.
+- A wait that is negative or too long for the system's timers is refused, as is a move back. So is a timer that repeats, which
+  the system's clock has. A disposed timer cannot be set again.
+- What a timer raises is raised by the move, and the clock stands at the time of that timer. The others still wait.
+- A timer can move the clock itself. The move that ran it then never takes the clock back.

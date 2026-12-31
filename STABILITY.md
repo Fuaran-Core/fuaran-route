@@ -23,8 +23,8 @@ of a replay record.
 - **A change to what the adapter hands over, to what stops an application from starting, to a default of a server limit, or to
   when a stream is closed or refused is breaking.** So is a higher floor for the runtime. What Kestrel refuses itself is
   Kestrel's, and can change with its version.
-- **A change to what the loopback sends of a request, to what a client of it is answered, or to how many pieces wait for a
-  reader is breaking**: a test that passed can then fail.
+- **A change to what the loopback sends of a request, to what a client of it is answered, to how many pieces wait for a
+  reader, or to when `ManualTime` runs a timer is breaking**: a test that passed can then fail.
 - **A new function or module** is additive.
 - **A fix** that brings the code to what the specification already says moves the patch version.
 

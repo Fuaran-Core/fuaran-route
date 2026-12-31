@@ -202,8 +202,8 @@ module internal Outgoing =
             Abandon = left.Cancel
         }
 
-    /// Begin the answer to a request with this method, as a server writes it: without the lines that are the server's,
-    /// with the length of a body that is all there, and with no body where the method or the status has none. What would
+    /// Begin the answer to a request with this method, as a client reads it: without the lines that are the server's, and
+    /// without the spaces and tabs at the ends of a content, which a client of HTTP/1.1 takes for none of it; with the length of a body that is all there, and with no body where the method or the status has none. What would
     /// push one is then not run.
     let rec begin'
         (host: ServeHost<'principal, 'scope, 'requirement>)
@@ -243,7 +243,7 @@ module internal Outgoing =
                 response.Status
                 [
                     for line in lines do
-                        line.Field, line.Content
+                        line.Field, line.Content.Trim([| ' '; '\t' |])
 
                     for length in Option.toList length do
                         "Content-Length", string length

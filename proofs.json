@@ -893,13 +893,14 @@
     {
       "id": "route-loopback-as-kestrel",
       "level": "tested",
-      "statement": "The servings of the corpus are answered alike through the loopback and over a socket of Kestrel, but for the three that HTTP/1.1 cannot say, which are named. So are responses with and without a body, under `GET`, `HEAD` and a method no row takes, a body that is cut off, and a header line the server does not write.",
-      "boundary": "The corpus and the responses the tests name, over HTTP/1.1, on the version of Kestrel the tests run on. The `Date`, `Server` and `Transfer-Encoding` lines are left out of the comparison, and so is the order between names. Two responses to `HEAD` that never reach a client of Kestrel are named.",
+      "statement": "The servings of the corpus are answered alike through the loopback and over a socket of Kestrel, but for the three that HTTP/1.1 cannot say, which are named. So are responses with and without a body, under `GET`, `HEAD` and a method no row takes, a body that is cut off, a content with spaces at its ends as the base library's client reads it, and a header line the server does not write.",
+      "boundary": "The corpus and the responses the tests name, over HTTP/1.1, on the version of Kestrel the tests run on. The `Date`, `Server` and `Transfer-Encoding` lines are left out of the comparison, and so is the order between names. Two responses to `HEAD` that never reach a client of Kestrel are named, and so is a header line with an empty content, which the adapter does not write. Over HTTP/2 that client keeps the spaces at the ends of a content.",
       "evidence": {
         "family": "Loopback.Kestrel",
         "cases": [
           "every serving of the corpus is answered alike by Kestrel and by the loopback, or is named",
           "a response reaches a client of the loopback as it reaches one of Kestrel",
+          "a content comes without the spaces at its ends, as a client of the base library reads it",
           "a pushed body that raises is cut off after what was read, over a socket and through the loopback",
           "a header line that Kestrel does not write fails the request through the loopback too"
         ],
@@ -909,15 +910,18 @@
     {
       "id": "route-loopback-helpers",
       "level": "tested",
-      "statement": "The stages of a table of callers admit the callers in it as it says, and take any other credential for one that is not good. The clock a test moves ends a row's time and a replay record when it is moved past them, and not before.",
-      "boundary": "They are for tests. The stages of an application are its own, and are not tested by these.",
+      "statement": "The stages of a table of callers admit the callers in it as it says, and take any other credential for one that is not good. The clock a test moves ends a row's time and a replay record when it is moved past them, and not before. Its timers run in the order of their times, and of creation where two are one, each while the clock reads its own time, and those set on the way with them. It refuses the waits that the system's timers refuse, and does not set a disposed timer.",
+      "boundary": "They are for tests. The clock runs a timer only while a test moves it, one with a wait of zero too, and has none that repeats. The waits compared with the system's are one below zero and one too long. The stages of an application are its own, and are not tested by these.",
       "evidence": {
         "family": "Loopback.Helpers",
         "cases": [
           "stages of a table answer for the callers in it, and for no other",
           "a row's time is over when the test moves the clock past it",
           "a replay record ends when the test moves the clock past its time",
-          "a timer of the clock can be set again and stopped, and does not repeat"
+          "a timer of the clock can be set again and stopped, and does not repeat",
+          "a wait is refused as the system's timers refuse it, and a disposed timer is not set",
+          "a wait of zero is over when the clock is next moved, by nothing if need be",
+          "timers run in the order of their times, each while the clock reads its own"
         ],
         "host": "tests/Fuaran.Route.Testing.Tests/HelperTests.fs"
       }

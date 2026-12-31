@@ -440,3 +440,8 @@ longer the call's: it is left by abandoning it or by cancelling a read.
   that sees a 500 has nowhere else to look.
 - *The clock refuses a timer that repeats*, where running it once would be wrong and silent. The other tests here use the same
   clock, which was theirs.
+- *A timer runs only while the test moves the clock*, one with a wait of zero too. Running that one at once would be inside
+  the call that sets it, or on a thread the test does not wait for, and the system's clock does the first to nobody.
+
+**What a client of HTTP/1.1 reads is what is given**, so the spaces at the ends of a content are taken off. Over HTTP/2 the base
+library's client keeps them, and the specification of HTTP/2 allows no such content, so a handler has no use for them.

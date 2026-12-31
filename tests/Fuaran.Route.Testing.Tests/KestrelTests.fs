@@ -74,6 +74,10 @@ let private inProcess (transport: IHttpTransport) (method: string) (target: stri
 /// gave, and the server lets a response with one of these statuses have none. The loopback answers the status alone.
 let private unansweredByKestrel = [ "/whole-204", 204; "/whole-205", 205 ]
 
+/// The header line that never reaches a client of Kestrel: the adapter leaves out an empty content, unless a line of the
+/// same name was written before it. The loopback gives the line.
+let private unwrittenByKestrel = "/ends", ("X-Empty", "")
+
 let tests =
     testList "Loopback.Kestrel" [
         testCase "every serving of the corpus is answered alike by Kestrel and by the loopback, or is named" (fun () ->
@@ -162,6 +166,15 @@ let tests =
                 "/framed", Served.answerOf 200 "whole" |> withLines framing
                 "/pushed-framed", pushed 200 [ "a"; "b" ] |> withLines framing
                 "/pushed", pushed 200 [ ""; "one"; ""; "two"; "" ]
+                "/ends",
+                Served.answerOf 200 "whole"
+                |> withLines [
+                    unwrittenByKestrel |> snd
+                    "X-Ends", "  a  "
+                    "X-Ends", ""
+                    "X-Ends", "\ta b "
+                    "X-Spaces", " \t "
+                ]
                 "/pushed-404", pushed 404 [ "why" ]
                 for status in [ 204; 205; 304 ] do
                     $"/whole-{status}", Served.answerOf status "whole"
@@ -191,18 +204,63 @@ let tests =
                     | Some(_, status) when method = "HEAD" ->
                         Expect.equal kestrel (None, 0) $"{method} {path} is not answered over the socket"
                         Expect.equal loopback (Some(seen status [] "" true), 0) $"{method} {path}"
+                    | _ when path = fst unwrittenByKestrel && method <> "DELETE" ->
+                        let answer, _ = kestrel
+                        let lines = (Option.get answer).Lines
+                        let unwritten = snd unwrittenByKestrel
+                        Expect.isFalse (List.contains unwritten lines) $"{method} {path}: the line is not written"
+
+                        Expect.equal
+                            (fst loopback)
+                            (Some {
+                                answer.Value with
+                                    Lines = unwritten :: lines |> List.sortBy fst
+                            })
+                            $"{method} {path}: and is all that differs"
                     | _ ->
                         Expect.isSome (fst kestrel) $"{method} {path} is answered over the socket"
                         Expect.equal loopback kestrel $"{method} {path}"
 
                     compared <- compared + 1
 
-            Expect.equal compared 42 "each path under each method"
+            Expect.equal compared 45 "each path under each method"
 
             Expect.equal
                 (Threading.Volatile.Read &runs)
                 6
                 "a function ran for the three that have a body, once on each side")
+
+        testCase "a content comes without the spaces at its ends, as a client of the base library reads it" (fun () ->
+            // `Wire` takes them off itself, so what it reads says nothing of what a client does.
+            let contents = [ "  a  "; "\ta b\t"; "a"; " \t "; "\"  a  \"" ]
+
+            let spaced =
+                answering "/a" {
+                    Served.answerOf 200 "whole" with
+                        Headers = [ for content in contents -> { Field = "X-S"; Content = content } ]
+                }
+
+            use running = mounted (options ()) (hostOf (Handed())) (tableOf [ spaced ])
+            use client = new Net.Http.HttpClient()
+
+            use message =
+                new Net.Http.HttpRequestMessage(Net.Http.HttpMethod.Get, $"http://127.0.0.1:{running.Port}/a")
+
+            message.Headers.Host <- "app.example"
+            use answer = client.SendAsync message |> Async.AwaitTask |> within
+            let read = List.ofSeq answer.Headers.NonValidated.["X-S"]
+            Expect.equal read [ "a"; "a b"; "a"; ""; "\"  a  \"" ] "what a client reads of what Kestrel wrote"
+
+            let given = (transportOver (Handed()) [ spaced ]).SendBytes(getBytes "/a") |> within
+
+            Expect.equal
+                [
+                    for name, content in given.Headers do
+                        if name = "X-S" then
+                            content
+                ]
+                read
+                "and of the loopback")
 
         testCase
             "a pushed body that raises is cut off after what was read, over a socket and through the loopback"
