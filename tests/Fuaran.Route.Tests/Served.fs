@@ -7,7 +7,6 @@ module Fuaran.Route.Tests.Served
 
 open System
 open System.Text
-open System.Threading
 open System.Threading.Tasks
 open Expecto
 open Fuaran.Route

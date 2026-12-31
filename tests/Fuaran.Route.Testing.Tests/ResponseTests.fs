@@ -8,7 +8,6 @@ open System
 open System.Threading
 open Expecto
 open Fuaran.Route
-open Fuaran.Route.Testing
 open Fuaran.Route.Tests
 open Fuaran.Route.AspNetCore.Tests.Hosting
 open Fuaran.Route.Testing.Tests.InProcess
