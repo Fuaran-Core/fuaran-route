@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The corpus and the runner of its servings, and an application on Kestrel, as the other test projects have them. -->
+    <Compile Include="../Fuaran.Route.Tests/Observed.fs" Link="Shared/Observed.fs" />
+    <Compile Include="../Fuaran.Route.Tests/ReplayActs.fs" Link="Shared/ReplayActs.fs" />
+    <Compile Include="../Fuaran.Route.Tests/Served.fs" Link="Shared/Served.fs" />
+    <Compile Include="../Fuaran.Route.Tests/Corpus.fs" Link="Shared/Corpus.fs" />
+    <Compile Include="../Fuaran.Route.Tests/CaseNames.fs" Link="Shared/CaseNames.fs" />
+    <Compile Include="../Fuaran.Route.AspNetCore.Tests/Wire.fs" Link="Shared/Wire.fs" />
+    <Compile Include="../Fuaran.Route.AspNetCore.Tests/OverSocket.fs" Link="Shared/OverSocket.fs" />
+    <Compile Include="../Fuaran.Route.AspNetCore.Tests/Hosting.fs" Link="Shared/Hosting.fs" />
+    <Compile Include="InProcess.fs" />
+    <Compile Include="RequestTests.fs" />
+    <Compile Include="ResponseTests.fs" />
+    <Compile Include="StreamTests.fs" />
+    <Compile Include="HelperTests.fs" />
+    <Compile Include="KestrelTests.fs" />
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../src/Fuaran.Route/Fuaran.Route.fsproj" />
+    <ProjectReference Include="../../src/Fuaran.Route.AspNetCore/Fuaran.Route.AspNetCore.fsproj" />
+    <ProjectReference Include="../../src/Fuaran.Route.Testing/Fuaran.Route.Testing.fsproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="FSharp.Core" />
+    <PackageReference Include="Expecto" />
+  </ItemGroup>
+</Project>

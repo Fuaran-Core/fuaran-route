@@ -390,3 +390,53 @@ characters of one, so what can be held is that one line of the largest size fits
 - *Another server is refused*, a test server among them. The raw target is a promise of Kestrel's, and one that hands over a
   decoded path would undo the head step without a sign.
 - *It raises.* A result can be ignored, and then the application would serve with nothing mounted or with what was refused.
+
+## D19: A client is tested against the table in process, through a transport that decides nothing
+
+What spans a client library and the table is tested and not proved: that a call reaches one run of a handler, or a refusal.
+Such a test otherwise starts a server on a port, or gives the client a stub and tests nothing of the table. The loopback is
+an `IHttpTransport` of `Fuaran.Transport` that calls `Serve.request`. It is a package of its own, so neither the library nor
+the adapter depends on a client's seam, and it is for tests alone.
+
+**The address is cut as text.** The `Uri` of the base library removes dot segments and decodes, so a hostile target would be
+repaired on the way and every test of it would pass. An address with no path gets `/`, since HTTP cannot say an empty
+target and every client writes that. A fragment is not removed: most clients would, and here it is seen, since no row answers.
+
+**The host is the request's own, then the address's, then the test's.** A client that is set up for another host then fails
+here as it would outside. The host the test names stands for the base address of a client that calls by path. The user and
+the usual port are left out, since no client sends them in that line.
+
+**A body is announced here, as every client announces one.** A row that takes no body refuses it by that line, so a client
+that sends one to the wrong row finds out.
+
+- *A length that is not the body's raises.* Over a socket the body would be cut, or waited for, and the base library's client
+  raises too. Passing it on would make a test pass that fails outside.
+- *What a client cannot say is one function over the request.* An option for each such thing would be a list that is never
+  complete. The function is the last to touch the request, so what the table is given is in the test's hands.
+
+**A body's pieces share their bytes.** A server reads into the same bytes again. A handler that keeps a piece without copying
+it, or takes the first piece for the whole, would pass here and fail outside if every body came as one array.
+
+**What a server does to a response is done here where a client can tell**, by the rules of the adapter: the lines it drops, the
+length it says, the responses with no body, and a header line it does not write. That last one is a rule of Kestrel's, and
+without it a name with an accent in a header passes every test and is a 500 in production. The tests hold each to
+Kestrel over a socket, in both directions, so a new version that differs is seen.
+
+**One piece waits for the reader.** A push to a socket answers before the client has read it, so none waiting would be
+stricter than any server. A larger number would let a handler that ignores its client run on in a test. The bound is on
+pieces and not on bytes, because a piece is as large as the handler made it.
+
+**A body that breaks off raises in the client, with nothing of why.** An early end would be taken for the whole. What was
+raised is handed to `Failed` alone, as over the adapter, because a client outside never learns it.
+
+**A call whose client cancels is one whose client left**, and nothing else is made of it. A stream that has been answered is no
+longer the call's: it is left by abandoning it or by cancelling a read.
+
+**The helpers are few.** Stages from a table of callers, a host around them, and a clock.
+
+- *The stages never say that a request is cross-site or past its limit.* A count of a window is what an application writes, and
+  a test about it needs the application's.
+- *The host writes what a handler raised to the standard error.* The client is told only that the request failed, and a test
+  that sees a 500 has nowhere else to look.
+- *The clock refuses a timer that repeats*, where running it once would be wrong and silent. The other tests here use the same
+  clock, which was theirs.

@@ -831,9 +831,101 @@
       }
     },
     {
+      "id": "route-loopback-request",
+      "level": "tested",
+      "statement": "Through `Fuaran.Route.Testing`, a request in process is decided, answered and noted as `Serve.request` says of the same request. The target is the text the client wrote, taken from a path or from an address, with nothing decoded, shortened or joined. Every header line is given in its order. A body is announced where the client announced none, and one that a line gives another length is not sent. What a client's request cannot say, a test can still send. A client that sends a call again is counted by the flood stage once for each attempt.",
+      "boundary": "The corpus, and the hostile targets the tests name. The loopback has no socket and exercises no parser of a web server: what a server refuses or changes before it hands a request over is not seen here. What a client's own transport does to an address is not seen either.",
+      "evidence": {
+        "family": "Loopback.Request",
+        "cases": [
+          "every serving of the corpus is answered through the loopback as the corpus says",
+          "every head of the corpus is decided, answered and noted as the serve function does",
+          "a target is given as it was written, from a path and from an address",
+          "what an address names and what it leaves out",
+          "a Host line of the request wins, and a test can send none or two",
+          "header lines keep their order, and a body is announced after them",
+          "a body is announced once, and one whose line says another length is not sent",
+          "a body that no header announces is sent as one, and is counted",
+          "a long body comes in pieces that share their bytes, as from a server",
+          "a client that sends again is counted by the flood stage once for each attempt"
+        ],
+        "host": "tests/Fuaran.Route.Testing.Tests/RequestTests.fs"
+      }
+    },
+    {
+      "id": "route-loopback-response",
+      "level": "tested",
+      "statement": "Each of the four members of the loopback's transport gives a client the whole of a body, whatever pieces it was pushed in and whichever of them are empty. Text is the same wherever its bytes are cut. A pushed body that raises raises in the client too, after what came before it, and the application is told. A client that cancels a call is noted as one that left.",
+      "boundary": "In process, for the bodies and the cuts the tests make.",
+      "evidence": {
+        "family": "Loopback.Response",
+        "cases": [
+          "each member gives a whole body and a pushed one whole, whatever pieces are empty",
+          "text arrives as it was sent wherever its bytes are cut, and as it is read whole",
+          "a response that is not a success is not given to the callback, and is in the answer",
+          "a pushed body that raises is cut off in every member, and the application is told",
+          "bytes are the client's to keep, and the handler's to use again",
+          "a client that cancels a call has left, in every member"
+        ],
+        "host": "tests/Fuaran.Route.Testing.Tests/ResponseTests.fs"
+      }
+    },
+    {
+      "id": "route-loopback-streams",
+      "level": "tested",
+      "statement": "Through the loopback a pushed piece can be read while the function that pushes still runs, in order. One piece at most waits for the reader, and the push after it is held. A reader that abandons the stream, cancels a read or a call, or whose callback raises has left: the push that waits ends, and it and every later one answers that the client has gone.",
+      "boundary": "In process. How much a socket and a server hold before a push waits is theirs, and more than one piece.",
+      "evidence": {
+        "family": "Loopback.Streams",
+        "cases": [
+          "a push is held while one piece waits for a reader that has stopped",
+          "a stream is answered before anything is pushed, and each piece as it is pushed",
+          "the callback has each piece of text while the function still runs",
+          "a reader that abandons the stream has left, for a push that waits and for each later one",
+          "a push after the reader left is told so at once, where none waited",
+          "a read that is cancelled while it waits is a reader that left",
+          "a call that reads a body with no end is not answered, and leaves when it is cancelled",
+          "a callback that raises or cancels is a client that left"
+        ],
+        "host": "tests/Fuaran.Route.Testing.Tests/StreamTests.fs"
+      }
+    },
+    {
+      "id": "route-loopback-as-kestrel",
+      "level": "tested",
+      "statement": "The servings of the corpus are answered alike through the loopback and over a socket of Kestrel, but for the three that HTTP/1.1 cannot say, which are named. So are responses with and without a body, under `GET`, `HEAD` and a method no row takes, a body that is cut off, and a header line the server does not write.",
+      "boundary": "The corpus and the responses the tests name, over HTTP/1.1, on the version of Kestrel the tests run on. The `Date`, `Server` and `Transfer-Encoding` lines are left out of the comparison, and so is the order between names. Two responses to `HEAD` that never reach a client of Kestrel are named.",
+      "evidence": {
+        "family": "Loopback.Kestrel",
+        "cases": [
+          "every serving of the corpus is answered alike by Kestrel and by the loopback, or is named",
+          "a response reaches a client of the loopback as it reaches one of Kestrel",
+          "a pushed body that raises is cut off after what was read, over a socket and through the loopback",
+          "a header line that Kestrel does not write fails the request through the loopback too"
+        ],
+        "host": "tests/Fuaran.Route.Testing.Tests/KestrelTests.fs"
+      }
+    },
+    {
+      "id": "route-loopback-helpers",
+      "level": "tested",
+      "statement": "The stages of a table of callers admit the callers in it as it says, and take any other credential for one that is not good. The clock a test moves ends a row's time and a replay record when it is moved past them, and not before.",
+      "boundary": "They are for tests. The stages of an application are its own, and are not tested by these.",
+      "evidence": {
+        "family": "Loopback.Helpers",
+        "cases": [
+          "stages of a table answer for the callers in it, and for no other",
+          "a row's time is over when the test moves the clock past it",
+          "a replay record ends when the test moves the clock past its time",
+          "a timer of the clock can be set again and stopped, and does not repeat"
+        ],
+        "host": "tests/Fuaran.Route.Testing.Tests/HelperTests.fs"
+      }
+    },
+    {
       "id": "ladder-holds-to-the-tree",
       "level": "tested",
-      "statement": "This file is checked against the repository: every proved row names declarations of a model on the roster, every lemma of a checked model is named by a proved row, every tested row's cases exist, those of the adapter's tests as they are written in its source, every assumed row states its assumption, class and closure, and every named file exists. A mutation for each rule is refused.",
+      "statement": "This file is checked against the repository: every proved row names declarations of a model on the roster, every lemma of a checked model is named by a proved row, every tested row's cases exist, those of the adapter's tests and of the loopback's as they are written in their source, every assumed row states its assumption, class and closure, and every named file exists. A mutation for each rule is refused.",
       "boundary": "The structure is checked, not the prose: whether a statement says what its theorem says is for a reader.",
       "evidence": {
         "family": "Proofs.Ladder",
@@ -844,6 +936,7 @@
           "a level outside the closed set is refused",
           "a case the family does not hold is refused",
           "a case the adapter's family does not hold is refused",
+          "a case the loopback's family does not hold is refused",
           "a family this tree does not hold is refused",
           "a model off the roster is refused",
           "an assumption with no class is refused",

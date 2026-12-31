@@ -298,37 +298,9 @@ type private Unannounced(text: string) =
 
 (* ---- the servings of the corpus ---- *)
 
-/// The servings HTTP/1.1 cannot say, each with what is answered in their place. A body is always announced in it, so a
-/// row that takes none refuses it by its header. A body that is shorter than its header says is one that was cut off, and
-/// what comes after the length it says is another request.
-let private saidOtherwise: Map<string, int option * string> =
-    Map [
-        "a header told of a longer body, which decides nothing", (None, "")
-        "a header told of a shorter body, which is counted all the same", (Some 200, "a")
-        "a row that takes no body, and one byte that no header told of", (Some 413, "")
-    ]
-
 /// A server that has this table mounted, for `OverSocket.library`.
 let private onKestrel: OverSocket.Start<string, string, string> =
     fun host served -> mounted (options ()) host served
-
-/// What can be compared of a serving over a socket. A body arrives in pieces of the server's own, so its text is compared
-/// as one, and how much of a body past the limit was handed on before the piece that went past it is not compared.
-let private comparable (found: Served.Found<string, string>) =
-    let isPastLimit =
-        match found.Noted.Outcome with
-        | ServeOutcome.Refused refused -> refused.Reason = Reason.BodyPastLimit
-        | _ -> false
-
-    {
-        found with
-            Ran =
-                found.Ran
-                |> Option.map (fun ran -> {
-                    ran with
-                        Read = if isPastLimit then [] else [ String.concat "" ran.Read ]
-                })
-    }
 
 let tests =
     testList "Adapter.Request" [
@@ -789,11 +761,11 @@ let tests =
 
                 let case = vector.Case surface
 
-                match saidOtherwise.TryFind vector.Name with
+                match OverSocket.saidOtherwise.TryFind vector.Name with
                 | None ->
                     Expect.equal
-                        (Served.serve (OverSocket.library onKestrel) case |> comparable)
-                        (comparable vector.Expected)
+                        (Served.serve (OverSocket.library onKestrel) case |> OverSocket.comparable)
+                        (OverSocket.comparable vector.Expected)
                         vector.Name
                 | Some(status, body) ->
                     otherwise <- vector.Name :: otherwise
@@ -802,5 +774,5 @@ let tests =
                         let found = Served.serve (OverSocket.library onKestrel) case
                         Expect.equal (Some found.Status, found.Body) (status, body) vector.Name
 
-            Expect.equal (set otherwise) (saidOtherwise.Keys |> set) "every name is one of the corpus")
+            Expect.equal (set otherwise) (OverSocket.saidOtherwise.Keys |> set) "every name is one of the corpus")
     ]

@@ -1,7 +1,7 @@
 # Stability
 
-The version record of `Fuaran.Route` and `Fuaran.Route.AspNetCore`, newest first. Both ship at the one `<Version>` in
-`Directory.Build.props`, so a change to either moves both.
+The version record of `Fuaran.Route`, `Fuaran.Route.AspNetCore` and `Fuaran.Route.Testing`, newest first. All ship at the one
+`<Version>` in `Directory.Build.props`, so a change to one moves all.
 
 ## How a change moves the version
 
@@ -23,6 +23,8 @@ of a replay record.
 - **A change to what the adapter hands over, to what stops an application from starting, to a default of a server limit, or to
   when a stream is closed or refused is breaking.** So is a higher floor for the runtime. What Kestrel refuses itself is
   Kestrel's, and can change with its version.
+- **A change to what the loopback sends of a request, to what a client of it is answered, or to how many pieces wait for a
+  reader is breaking**: a test that passed can then fail.
 - **A new function or module** is additive.
 - **A fix** that brings the code to what the specification already says moves the patch version.
 
@@ -71,3 +73,12 @@ A draft: neither tagged nor published. The first version.
   oldest release it runs on.
 - The register of pushed responses: the port `StreamRegister`, which is given an `OpeningStream` and answers a
   `StreamRegistration`, and `StreamMemory`, a register for one process.
+
+`Fuaran.Route.Testing`, which is for tests and depends on `Fuaran.Route`, `Fuaran.Transport` and `FSharp.Core`:
+
+- `Loopback.transport`, over `LoopbackOptions`, a `ServeHost` and a `ServedSurface`, answers an `IHttpTransport`.
+  `Loopback.toHost` makes the options, and `Loopback.unannounced` is for their `AsSent`.
+- `TestStages.ofTable`, over `TestCaller`s, and `TestHost.create`.
+- `ManualTime`, a clock that a test moves.
+
+A release of `Fuaran.Transport` that breaks its contract breaks this package too, since `IHttpTransport` is in its surface.

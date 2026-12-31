@@ -195,6 +195,42 @@ below what the head rules allow.
 was on its way is not opened. A function that pushes is run only once its response has been begun, so it opens what it needs
 itself: what a handler left open for it would stay open where it is not run.
 
+## In a test
+
+A third package, `Fuaran.Route.Testing`, is **for tests**. It is a transport of `Fuaran.Transport` that serves a table in
+process, with no socket and no port. A client library that is written against `IHttpTransport` then calls the same decision
+and the same handlers as a served request.
+
+```fsharp
+open Fuaran.Route
+open Fuaran.Route.Testing
+open Fuaran.Transport
+
+let ann = { Principal = "ann"; Scope = "own orders"; Admit = fun _ -> Admittance.Admitted }
+let stages = TestStages.ofTable [ "Bearer ann-1", ann ]          // each caller, by its `Authorization` line
+
+let transport =
+    Loopback.transport (Loopback.toHost "app.example") (TestHost.create "app.example" stages) served
+
+let statusOf headers = async {
+    let! answer = transport.Send(HttpRequest.get "/orders/7" headers)
+    return answer.StatusCode
+}
+
+let admitted = statusOf [ "Authorization", "Bearer ann-1" ] |> Async.RunSynchronously   // 200
+let nobody = statusOf [] |> Async.RunSynchronously                                      // 401
+```
+
+`served` is what `ServedSurface.bind` answered. A test of an application's own access gives the application's `ServeHost` in
+place of `TestHost.create`.
+
+- `ManualTime` is a clock that a test moves: `{ host with Time = clock }`, and then `clock.Advance`.
+- A pushed response is read as it is pushed. One piece waits for the reader, and the next push is held. A client that
+  abandons the stream or cancels the call has left, and the push is told so.
+- `LoopbackOptions.AsSent` changes a request as it is sent, for what a client's request cannot say.
+
+The loopback decides nothing, and it is no web server: what Kestrel refuses before the table is asked is not refused here.
+
 ## A call sent again
 
 A client that lost a reply sends its call again, with the key it gave the call the first time. The application keeps a
@@ -243,7 +279,8 @@ Of serving it is proved that the reader of a body hands on no more than the limi
 are longer. That a handler runs only on a verdict to serve, and that each request has one answer, is tested.
 
 That the adapter hands over what the server received is tested over real sockets, with the corpus. Some hostile requests are
-refused by the server before the library sees them, and the tests name each.
+refused by the server before the library sees them, and the tests name each. The loopback is held to the serve function and,
+with the corpus, to Kestrel. It exercises no parser of a web server.
 
 Of the replay record it is proved that, between two runs of one key, the first attempt abandoned or what it left has
 ended; that another call under the key is refused; that an attempt that was overtaken changes nothing; and that a

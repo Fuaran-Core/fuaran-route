@@ -840,3 +840,55 @@ is false. The schema versions are left out, since they change no answer here.
 
 A request leaves out its `headers` where they are one `Host` line that says `app.example`, and `unannouncedBody` where
 it is false. A null in it is a null.
+
+## 15. The loopback
+
+`Fuaran.Route.Testing` is a third package, for tests. It is an `IHttpTransport` of `Fuaran.Transport` that serves a table in
+process. **It decides nothing**: it makes a request of section 12.1 from what a client sends, gives it to serving, and makes
+what the client is answered from the response.
+
+### 15.1 The request
+
+- The **target** is what the client wrote, and nothing in it is decoded, shortened or joined. An address that begins with
+  `http://` or `https://`, in either case, has its authority up to the first `/`, `?` or `#`, and the target is all that
+  follows. Where that does not begin with `/`, as after `http://app.example`, a `/` is put before it, as every client does.
+  A `#` and what follows it stay in the target, and a path with one is answered by no row. Any other address is a target as
+  it stands, `//b` and one of another scheme among them.
+- The **host** is, in this order: the `Host` lines of the request, however many; else the authority of the address, without a
+  user and without the usual port of its scheme; else the host the test names; else there is no line. An added line stands
+  first.
+- The other **header lines** are given as the client wrote them, in their order.
+- A **body** that the client gave and that no `Content-Length` or `Transfer-Encoding` line announces is announced by a
+  `Content-Length` line, which is added last. A `Content-Length` line that says another length than the body has is an
+  error of the client, and the call raises.
+- A body comes in pieces of at most 16384 bytes, each in the same bytes as the one before it (section 12.1).
+- A test can change the request last, as it is given to the table. So it can send what a client cannot say: a body in other
+  pieces, one that no header announces, a wrong length, or no host.
+
+### 15.2 The response
+
+- Header lines are given as the handler wrote them, without `Content-Length`, `Transfer-Encoding` and `Connection`. A body of
+  bytes has its length in a `Content-Length` line, which is added last. So has one that is left out of a response to `HEAD`,
+  if it is not empty.
+- A response to `HEAD`, or with the status 204, 205 or 304, has no body, and a function that pushes is not run.
+- A header line with a character that is neither a tab nor from U+0020 to U+007E makes the response a 500 with none of the
+  handler's lines, as Kestrel does (section 13.4). The application is told as of a failure.
+- A function that pushes is run once the response has been begun. **One piece waits for the reader, and the next push is held
+  until the reader has taken it.** A piece of no bytes is not handed on, ends nothing and is not held.
+- Where the function raises, the reader is given what was pushed and then an error, never an end. The application is told what
+  was raised, and the client is not.
+- A client that abandons the stream, or that cancels a read or a call, has left. A push that waits ends, and it and every
+  later one answers that the client has gone.
+- A member that reads a whole body answers when the body has ended, so it never answers for one that does not end.
+- Text is decoded over the whole of a body, so a character that two pieces share comes whole, with the second.
+
+### 15.3 What this does not do
+
+- **It is no web server and exercises no parser of one.** What section 13.2 says that Kestrel refuses comes through here, and
+  is refused by the table or is served. Kestrel also groups header lines by name; here they stay as they were sent.
+- It is not the client's own transport either, which may change an address before it sends it.
+- It adds no `Date`, `Server` or `Transfer-Encoding` line.
+- It has no register of pushed responses, so none is closed by a key.
+- It has no least rate of reading. A reader that stops and does not leave holds the function that pushes for ever.
+- A response to `HEAD` for which the handler gave bytes with the status 204 or 205 is answered here, with no length. Over
+  the adapter the connection ends with no response.

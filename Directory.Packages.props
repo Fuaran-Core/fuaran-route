@@ -1,7 +1,12 @@
 <Project>
+  <PropertyGroup>
+    <FuaranTransportVersion>0.2.1</FuaranTransportVersion>
+  </PropertyGroup>
   <ItemGroup>
     <!-- Fuaran.Route depends on FSharp.Core alone; run.ps1 holds the packed nuspec to it. -->
     <PackageVersion Include="FSharp.Core" Version="$(FSharpCoreVersion)" />
+    <!-- Fuaran.Route.Testing alone. -->
+    <PackageVersion Include="Fuaran.Transport" Version="$(FuaranTransportVersion)" />
     <!-- TEST-ONLY. -->
     <PackageVersion Include="Expecto" Version="10.2.3" />
   </ItemGroup>

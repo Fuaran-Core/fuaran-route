@@ -14,55 +14,7 @@ open Fuaran.Route
 
 (* ---- time ---- *)
 
-/// A clock that stands still until it is moved, with the timers that go by it. It refuses a wait the system's own timers
-/// refuse.
-type ManualTime() =
-    inherit TimeProvider()
-
-    let gate = obj ()
-    let mutable now = 0L
-    let mutable timers: (obj * int64 * (unit -> unit)) list = []
-
-    let remove (timer: obj) =
-        lock gate (fun () ->
-            timers <-
-                timers
-                |> List.filter (fun (other, _, _) -> not (obj.ReferenceEquals(other, timer))))
-
-    override _.TimestampFrequency = TimeSpan.TicksPerSecond
-    override _.GetTimestamp() = lock gate (fun () -> now)
-
-    override _.CreateTimer(callback, state, due, _) =
-        if due.TotalMilliseconds > 4294967294. then
-            raise (ArgumentOutOfRangeException(nameof due))
-
-        let timer =
-            { new ITimer with
-                member _.Change(_, _) = false
-                member timer.Dispose() = remove timer
-
-                member timer.DisposeAsync() =
-                    remove timer
-                    ValueTask.CompletedTask
-            }
-
-        lock gate (fun () -> timers <- (timer, now + due.Ticks, (fun () -> callback.Invoke state)) :: timers)
-        timer
-
-    /// How many timers wait.
-    member _.Waiting = lock gate (fun () -> timers.Length)
-
-    /// Move the clock, and do what has come due.
-    member _.Advance(time: TimeSpan) =
-        let due =
-            lock gate (fun () ->
-                now <- now + time.Ticks
-                let due, waiting = timers |> List.partition (fun (_, at, _) -> at <= now)
-                timers <- waiting
-                due)
-
-        for _, _, act in due do
-            act ()
+type ManualTime = Fuaran.Route.Testing.ManualTime
 
 (* ---- a request and what is done with it ---- *)
 

@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- The corpus and the runner of its servings, read as the other test project reads them. -->
+    <Compile Include="../../src/Fuaran.Route.Testing/ManualTime.fs" Link="Shared/ManualTime.fs" />
     <Compile Include="../Fuaran.Route.Tests/Observed.fs" Link="Shared/Observed.fs" />
     <Compile Include="../Fuaran.Route.Tests/ReplayActs.fs" Link="Shared/ReplayActs.fs" />
     <Compile Include="../Fuaran.Route.Tests/Served.fs" Link="Shared/Served.fs" />

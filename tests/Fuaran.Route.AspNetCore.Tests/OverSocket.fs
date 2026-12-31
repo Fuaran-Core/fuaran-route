@@ -82,3 +82,31 @@ let library (start: Start<'principal, 'scope, 'requirement>) : Served.Library<'p
                 Body = ResponseBody.Whole(Served.bytesOf came.Body)
               }
     }
+
+/// The servings HTTP/1.1 cannot say, each with what is answered in their place. A body is always announced in it, so a
+/// row that takes none refuses it by its header. A body that is shorter than its header says is one that was cut off, and
+/// what comes after the length it says is another request.
+let saidOtherwise: Map<string, int option * string> =
+    Map [
+        "a header told of a longer body, which decides nothing", (None, "")
+        "a header told of a shorter body, which is counted all the same", (Some 200, "a")
+        "a row that takes no body, and one byte that no header told of", (Some 413, "")
+    ]
+
+/// What can be compared of a serving over a socket. A body arrives in pieces of the server's own, so its text is compared
+/// as one, and how much of a body past the limit was handed on before the piece that went past it is not compared.
+let comparable (found: Served.Found<string, string>) =
+    let isPastLimit =
+        match found.Noted.Outcome with
+        | ServeOutcome.Refused refused -> refused.Reason = Reason.BodyPastLimit
+        | _ -> false
+
+    {
+        found with
+            Ran =
+                found.Ran
+                |> Option.map (fun ran -> {
+                    ran with
+                        Read = if isPastLimit then [] else [ String.concat "" ran.Read ]
+                })
+    }
