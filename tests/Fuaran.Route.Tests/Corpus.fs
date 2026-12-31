@@ -78,45 +78,48 @@ let row (kind: Kind) (requirement: Requirement<'requirement>) : Row<'requirement
     Exposure = exposure
 }
 
+let private readKind (e: JsonElement) : Kind =
+    match text "kind" e with
+    | "fallback" -> Kind.Fallback
+    | name ->
+        let matching = {
+            Methods =
+                items "methods" e
+                |> List.map (_.GetString() >> Method.read >> Option.get)
+                |> Set.ofList
+            Pattern = pattern (e.GetProperty "pattern")
+        }
+
+        match name with
+        | "contract" -> Kind.Contract matching
+        | "session" -> Kind.Session matching
+        | "page" -> Kind.Page matching
+        | "asset" -> Kind.Asset matching
+        | "inbound" -> Kind.Inbound matching
+        | "raw" -> Kind.Raw matching
+        | other -> failwithf "no kind %s" other
+
 let private readRow (e: JsonElement) : Row<string> =
-    let kind =
-        match text "kind" e with
-        | "fallback" -> Kind.Fallback
-        | name ->
-            let matching = {
-                Methods =
-                    items "methods" e
-                    |> List.map (_.GetString() >> Method.read >> Option.get)
-                    |> Set.ofList
-                Pattern = pattern (e.GetProperty "pattern")
-            }
-
-            match name with
-            | "contract" -> Kind.Contract matching
-            | "session" -> Kind.Session matching
-            | "page" -> Kind.Page matching
-            | "asset" -> Kind.Asset matching
-            | "inbound" -> Kind.Inbound matching
-            | "raw" -> Kind.Raw matching
-            | other -> failwithf "no kind %s" other
-
     let requirement = e.GetProperty "requirement"
 
     {
         row
-            kind
+            (readKind e)
             (match tryProperty "public" requirement with
              | Some reason -> Requirement.Public(reason.GetString())
              | None -> Requirement.Required(text "required" requirement)) with
             Limits = {
-                limits with
-                    BodyBytes = tryProperty "bodyBytes" e |> Option.map _.GetUInt64() |> Option.defaultValue 0UL
-                    Flood =
-                        tryProperty "flood" e
-                        |> Option.map (fun flood -> {
-                            Requests = flood.GetProperty("requests").GetUInt32()
-                            WindowSeconds = flood.GetProperty("windowSeconds").GetUInt32()
-                        })
+                TimeMilliseconds =
+                    tryProperty "timeMilliseconds" e
+                    |> Option.map _.GetUInt32()
+                    |> Option.defaultValue limits.TimeMilliseconds
+                BodyBytes = tryProperty "bodyBytes" e |> Option.map _.GetUInt64() |> Option.defaultValue 0UL
+                Flood =
+                    tryProperty "flood" e
+                    |> Option.map (fun flood -> {
+                        Requests = flood.GetProperty("requests").GetUInt32()
+                        WindowSeconds = flood.GetProperty("windowSeconds").GetUInt32()
+                    })
             }
             Exposure = {
                 exposure with
@@ -321,6 +324,10 @@ let private refused (e: JsonElement) : Refused = {
         | "crossSite" -> Reason.CrossSite
         | "notAdmitted" -> Reason.NotAdmitted
         | "floodLimitReached" -> Reason.FloodLimitReached
+        | "bodyPastLimit" -> Reason.BodyPastLimit
+        | "notVerified" -> Reason.NotVerified
+        | "timeLimitReached" -> Reason.TimeLimitReached
+        | "servingFailed" -> Reason.ServingFailed
         | other -> failwithf "no reason %s" other
     Told =
         match text "told" e with
@@ -336,6 +343,8 @@ let private refused (e: JsonElement) : Refused = {
         | "signIn" -> Told.SignIn
         | "forbidden" -> Told.Forbidden
         | "tooManyRequests" -> Told.TooManyRequests
+        | "timedOut" -> Told.TimedOut
+        | "failed" -> Told.Failed
         | other -> failwithf "nothing told is %s" other
 }
 
@@ -416,18 +425,17 @@ let private stages (e: JsonElement) : Stages<string, string, string> =
         IsWithinFloodLimit = fun _ _ _ _ -> answer "withinFloodLimit" _.GetBoolean()
     }
 
+let private caller (e: JsonElement) : Caller<string, string> =
+    let caller = e.GetProperty "caller"
+
+    if caller.ValueKind = JsonValueKind.Object then
+        Caller.Identified(text "principal" caller, text "scope" caller)
+    else
+        Caller.Anonymous
+
 let private verdict (e: JsonElement) : Observed.Answered<string, string, string> =
     match tryProperty "serve" e, tryProperty "needsApproval" e with
-    | Some served, _ ->
-        let caller = served.GetProperty "caller"
-
-        Observed.Answered.Serve(
-            (if caller.ValueKind = JsonValueKind.Object then
-                 Caller.Identified(text "principal" caller, text "scope" caller)
-             else
-                 Caller.Anonymous),
-            matched served
-        )
+    | Some served, _ -> Observed.Answered.Serve(caller served, matched served)
     | _, Some waiting ->
         Observed.Answered.NeedsApproval(
             text "principal" waiting,
@@ -448,6 +456,123 @@ let decisions: Lazy<DecisionVector list> =
              Stages = stages (e.GetProperty "stages")
              Calls = items "calls" e |> List.map _.GetString()
              Verdict = verdict (e.GetProperty "verdict")
+         }))
+
+(* ---- serving ---- *)
+
+/// The names of a list of texts, read.
+let private texts (name: string) (e: JsonElement) : string list = items name e |> List.map _.GetString()
+
+type ServingVector = {
+    Name: string
+    Surface: Surface<string>
+    /// The case over the surface once it is validated.
+    Case: ValidatedSurface<string> -> Served.Case<string, string, string>
+    Expected: Served.Found<string, string>
+}
+
+let servings: Lazy<ServingVector list> =
+    lazy
+        (vectors "servings.json"
+         |> List.map (fun e ->
+             let record = e.GetProperty "record"
+             let response = e.GetProperty "response"
+
+             {
+                 Name = text "name" e
+                 Surface = surface (e.GetProperty "surface")
+                 Case =
+                     fun surface -> {
+                         Surface = surface
+                         Rules = headRules (e.GetProperty "rules")
+                         Stages = stages (e.GetProperty "stages")
+                         Request = requestHead (e.GetProperty "request")
+                         Pieces = texts "body" e
+                         Verified = tryProperty "verified" e |> Option.map _.GetBoolean()
+                         Handling =
+                             match text "handler" e with
+                             | "reads" -> Served.Handling.Reads
+                             | "ignoresTheBody" -> Served.Handling.IgnoresTheBody
+                             | "raises" -> Served.Handling.Raises
+                             | "runsOutOfTime" -> Served.Handling.RunsOutOfTime
+                             | other -> failwithf "no handler %s" other
+                     }
+                 Expected = {
+                     Ran =
+                         tryProperty "ran" e
+                         |> Option.map (fun ran -> {
+                             Row = ran.GetProperty("row").GetInt32()
+                             Caller = caller ran
+                             Read = texts "read" ran
+                         })
+                     Status = response.GetProperty("status").GetInt32()
+                     Headers =
+                         match tryProperty "allow" response with
+                         | Some allow -> [
+                             {
+                                 Field = "Allow"
+                                 Content = allow.GetString()
+                             }
+                           ]
+                         | None -> []
+                     Body =
+                         tryProperty "body" response
+                         |> Option.map _.GetString()
+                         |> Option.defaultValue ""
+                     Noted = {
+                         Row = tryProperty "row" record |> Option.map _.GetInt32()
+                         Verdict =
+                             tryProperty "verdict" record
+                             |> Option.map (fun verdict ->
+                                 match verdict.GetString() with
+                                 | "serve" -> ServeVerdict.Serve
+                                 | "needsApproval" -> ServeVerdict.NeedsApproval
+                                 | "refused" -> ServeVerdict.Refused
+                                 | other -> failwithf "no verdict %s" other)
+                         Outcome =
+                             match tryProperty "refused" record with
+                             | Some _ -> ServeOutcome.Refused(refused record)
+                             | None -> ServeOutcome.Answered
+                     }
+                 }
+             }))
+
+type BindingVector = {
+    Name: string
+    Surface: Surface<string>
+    /// The kind each binding names, its form, and whether it has a verifier.
+    Bindings: (Kind * HandlerForm * bool) list
+    Faults: BindingFault list
+}
+
+let bindings: Lazy<BindingVector list> =
+    lazy
+        (vectors "bindings.json"
+         |> List.map (fun e -> {
+             Name = text "name" e
+             Surface = surface (e.GetProperty "surface")
+             Bindings =
+                 items "bindings" e
+                 |> List.map (fun binding ->
+                     readKind binding,
+                     (match text "form" binding with
+                      | "typed" -> HandlerForm.Typed
+                      | "program" -> HandlerForm.Program
+                      | "raw" -> HandlerForm.Raw
+                      | other -> failwithf "no form %s" other),
+                     isTrue "verifier" binding)
+             Faults =
+                 items "faults" e
+                 |> List.map (fun fault ->
+                     let int (name: string) = fault.GetProperty(name).GetInt32()
+
+                     match text "fault" fault with
+                     | "noHandler" -> BindingFault.NoHandler(int "row")
+                     | "noSuchRow" -> BindingFault.NoSuchRow(int "binding")
+                     | "noVerifier" -> BindingFault.NoVerifier(int "binding")
+                     | "verifierNotInbound" -> BindingFault.VerifierNotInbound(int "binding")
+                     | "secondHandler" -> BindingFault.SecondHandler(int "binding", int "other")
+                     | other -> failwithf "no fault %s" other)
          }))
 
 (* ---- the replay record ---- *)

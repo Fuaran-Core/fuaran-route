@@ -74,6 +74,43 @@ let tests =
                     Expect.equal verdict vector.Verdict "the verdict"
                     Expect.equal (List.map nameOf calls) vector.Calls "the stages asked, in order")
         ]
+        testList "servings" [
+            for vector in Corpus.servings.Value ->
+                testCase vector.Name (fun () ->
+                    Expect.equal
+                        (Served.serve Serve.request (vector.Case(validated vector.Surface)))
+                        vector.Expected
+                        "what ran, what was answered and what was noted")
+        ]
+        testList "bindings" [
+            for vector in Corpus.bindings.Value ->
+                testCase vector.Name (fun () ->
+                    let handler _ _ = Served.never
+
+                    let bound =
+                        vector.Bindings
+                        |> List.map (fun (row, form, hasVerifier) ->
+                            if hasVerifier then
+                                RowBinding.inbound form row (fun _ _ -> Served.never) handler
+                            else
+                                RowBinding.create form row handler)
+                        |> ServedSurface.bind (validated vector.Surface)
+
+                    match bound with
+                    | Error faults -> Expect.equal faults vector.Faults "the full list, in order"
+                    | Ok served ->
+                        Expect.isEmpty vector.Faults "the bindings fit"
+
+                        Expect.equal
+                            [
+                                for binding in served.Bindings -> binding.Row, binding.Form, binding.HasVerifier
+                            ]
+                            [
+                                for row in vector.Surface.Rows ->
+                                    vector.Bindings |> List.find (fun (kind, _, _) -> kind = row.Kind)
+                            ]
+                            "the binding of each row, in the order of the rows")
+        ]
         testList "replays" [
             for vector in Corpus.replays.Value ->
                 testCase vector.Name (fun () ->

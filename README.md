@@ -104,6 +104,47 @@ its own `Identify`.
 
 A captured value is the path's own text and is not decoded. The specification says what it may still hold.
 
+## Serving a request
+
+`Serve.request` does the rest: it decides, runs the handler of the row, and answers one response for a server to write.
+
+```fsharp
+let showOrder: RowHandler<_, _, _> =
+    fun admission body -> async {
+        let! page = orders.Page(admission.Caller, admission.Matched.Captures)
+
+        return
+            { Status = 200
+              Headers = [ { Field = "Content-Type"; Content = "text/html; charset=utf-8" } ]
+              Body = ResponseBody.Whole page }
+    }
+
+let bindings = [
+    RowBinding.create HandlerForm.Typed (Kind.Page(get "/orders/{id:integer}")) showOrder
+    RowBinding.create HandlerForm.Raw (Kind.Asset(get "/sitemap-{n:integer}.xml")) sitemap
+]
+
+let host = {
+    Rules = rules
+    Stages = stages
+    AskApproval = fun approval -> askSomeone approval            // the response while somebody is asked
+    Record = fun record -> log.Write record                      // once for each request
+    Failed = fun error -> log.WriteError error                   // what a handler or a stage raised
+    Time = TimeProvider.System
+}
+
+match ServedSurface.bind table bindings with
+| Ok served -> server.Run(fun request -> Serve.request host served request)
+| Error faults -> failwithf "%A" faults                          // a row with no handler, a handler with no row
+```
+
+The row's limits are kept for the handler. The body it reads is counted, and the piece that goes past the limit is not
+handed on: the request is refused, whatever the handler then answers. When the row's time is over the request is
+refused at that moment, though the handler may still run. A handler that raises is refused as a failure, and the client
+is not told what was raised.
+
+The binding of an inbound row has a function that verifies the exact bytes of the body before the handler sees them.
+
 ## A call sent again
 
 A client that lost a reply sends its call again, with the key it gave the call the first time. The application keeps a
@@ -148,6 +189,9 @@ Of the decision it is proved that a request is served only where every stage tha
 stage widens the scope another narrowed; that a refusal by the first step asks no stage anything; and that every
 request gets an answer. What the application's own functions answer is assumed to be right.
 
+Of serving it is proved that the reader of a body hands on no more than the limit, and refuses exactly the bodies that
+are longer. That a handler runs only on a verdict to serve, and that each request has one answer, is tested.
+
 Of the replay record it is proved that, between two runs of one key, the first attempt abandoned or what it left has
 ended; that another call under the key is refused; that an attempt that was overtaken changes nothing; and that a
 reply given again is the one its run completed with. That a store's begin is atomic is assumed.
@@ -156,9 +200,9 @@ reply given again is the one its run completed with. That a store's begin is ato
 
 ## This version
 
-Which row answers a request, whether it may be served, and whether a call sent again runs. There is no adapter to a web
-server here yet, and no replay store that outlives a process: an application builds the `RequestHead` from its server's
-request, gives the target as it was received, and writes the response.
+Which row answers a request, whether it may be served, the serving of it, and whether a call sent again runs. There is no
+adapter to a web server here yet, and no replay store that outlives a process: an application builds the
+`ServerRequest` from its server's request, gives the target as it was received, and writes the `Response`.
 
 - [`spec/SPECIFICATION.md`](spec/SPECIFICATION.md): the rules, for a host in any language; `corpus/` holds its vectors.
 - [`DECISIONS.md`](DECISIONS.md): why the rules are these.

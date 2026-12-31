@@ -19,6 +19,10 @@
     <Compile Include="Surface.fs" />
     <Compile Include="Head.fs" />
     <Compile Include="Decision.fs" />
+    <Compile Include="Body.fs" />
+    <Compile Include="Response.fs" />
+    <Compile Include="Binding.fs" />
+    <Compile Include="Serve.fs" />
     <Compile Include="Replay.fs" />
     <Compile Include="ReplayStore.fs" />
   </ItemGroup>

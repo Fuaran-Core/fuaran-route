@@ -4,7 +4,8 @@ What a route table is, when it is valid, which row answers a request, and whethe
 that a host in any language can implement it. `corpus/` holds the vectors an implementation is checked against.
 
 Sections 1 to 7 are the table and its answer. Sections 8 to 10 are the **decision**: a request is served, waits for
-approval, or is refused. Section 11 is the **replay record**, with which a call that is sent again runs once.
+approval, or is refused. Section 11 is the **replay record**, with which a call that is sent again runs once. Section 12
+is **serving**: what a server hands over, and what it is answered.
 
 ## 1. Text
 
@@ -171,7 +172,8 @@ A row's **class** and **case rule** follow from its kind and are never stated:
 
 Limits and exposure do not change which row matches, or whether two rows overlap: a row of a development build
 overlaps as any other does. The decision reads three of them: whether the body limit is zero, the flood limit, and
-whether the row exists in a development build only. The rest are carried for what serves the row.
+whether the row exists in a development build only. Serving reads the body limit and the time limit. The schema
+versions are carried for what serves the row.
 
 A row **matches** a request when its methods hold the request's method and its pattern matches the request's path
 under the kind's case rule. A fallback matches nothing.
@@ -335,8 +337,8 @@ A request has a body, or may have one, when it has a `Transfer-Encoding` line, w
 `Content-Length` line whose content is not one or more `0`s and nothing else; or a body that no header announces. A
 row whose body limit is zero refuses it here, before anything of it is read.
 
-A row whose limit is not zero refuses nothing here. What serves the row counts the body as it reads it, because a
-length that was announced is not the length that arrives.
+A row whose limit is not zero refuses nothing here. The body is counted as it is read (section 12.2), because a length
+that was announced is not the length that arrives.
 
 ## 9. The admission step
 
@@ -365,7 +367,7 @@ none after a refusal:
 - Stage 4 is asked with the scope stage 3 answered. Nothing later sees another.
 - A request that **needs approval is counted by stage 5 first**. The verdict is that approval is needed only where the
   caller is within the limit.
-- A stage that fails gives no verdict, and the request is not served.
+- A stage that fails gives no verdict, and the request is not served. What it is answered is in section 12.5.
 
 The **cross-site check** is called for by the row's class and the method. It is the library's table, not the host's:
 
@@ -383,25 +385,28 @@ The **cross-site check** is called for by the row's class and the method. It is 
   its row and its captured values. Nothing but this step makes one. What serves a row takes an admission as its
   argument, so it cannot be called for a request nobody decided. An implementation gives no other way to make one: no
   constructor, no copy with a change, no reading back from text.
-- **Needs approval**, with the principal, the scope, the requirement and the matched request. It admits nothing.
+- **Needs approval**, with the principal, the scope, the requirement and the matched request. It admits nothing. What
+  asks for the approval is the application's (section 12.5).
 - **Refused**, with a reason and what the client is told.
 
 ## 10. What a refusal tells
 
 A refusal has a **reason**, for the application, and what the client is **told**. Both sets are closed, and neither
-holds any text of the request. A status number is the usual one for what is told; the adapter to a web server writes
-the response.
+holds any text of the request. Section 12.3 has the response that says each. The last four reasons are given while a
+request is served, and never by a decision.
 
-| Told | Usual status | Reasons |
+| Told | Status | Reasons |
 |---|---|---|
 | `badRequest` | 400 | rules 1 to 8 of section 8 |
 | `notFound` | 404 | `noRow` |
 | `methodNotAllowed`, with the methods | 405 | `methodNotAnswered` |
-| `bodyTooLarge` | 413 | `bodyNotTaken` |
+| `bodyTooLarge` | 413 | `bodyNotTaken`, `bodyPastLimit` |
 | `headersTooLarge` | 431 | `tooManyHeaders`, `headerTooLarge` |
 | `signIn` | 401 | `credentialRefused`, `notIdentified` |
-| `forbidden` | 403 | `crossSite`, `notAdmitted` |
+| `forbidden` | 403 | `crossSite`, `notAdmitted`, `notVerified` |
 | `tooManyRequests` | 429 | `floodLimitReached` |
+| `timedOut` | 503 | `timeLimitReached` |
+| `failed` | 500 | `servingFailed` |
 
 What is told follows from the reason and the row's exposure, and from nothing else:
 
@@ -539,7 +544,126 @@ one transaction, or by noticing its own effect.
 
 A key protects a call for as long as its record lasts. A call sent again after the end runs again.
 
-## 12. The corpus
+## 12. Serving
+
+Serving takes a request from a server, decides it by sections 8 and 9, runs the handler of its row **on a verdict to
+serve and on no other**, and answers one response. It is given a valid surface whose rows each have a handler, the
+head step's rules, the stages, and what an application does when an approval is needed, when a request has ended, and
+when something raised.
+
+### 12.1 What a server hands over
+
+- The **head** of section 8, as the server received it.
+- A function that **reads the next piece** of the body, and answers the piece, or that the body has ended. It hands over
+  what arrives and does not count it. A piece may be empty.
+
+A server is answered a **response** and writes it. How a body is framed, compression, and closing a connection are the
+server's.
+
+### 12.2 The body
+
+A handler is given a **reader** and reads the body if it wants it, one read after another. A read answers a piece, that
+the body has **ended**, or that reading has **stopped**.
+
+- The row's body limit counts the bytes that came, and never what a header announced. A piece's length is compared with
+  what is left of the limit and then taken from it, so nothing is added up and nothing wraps, up to a limit of 2^64 - 1.
+- A body as long as the limit is within it. **The piece that goes past the limit is not handed on, in whole or in
+  part**, and the request is refused with `bodyPastLimit` at that moment, whatever the handler does next. The pieces
+  before it have been handed on.
+- Under a limit of zero an empty piece is handed on, and one byte refuses the request. That is a body no header told
+  of; one that a header told of is refused by section 8.4.
+- Once a request has been answered, whether by its handler, by the time limit or by a refusal, a read answers that
+  reading has stopped, and the server is asked for nothing more. After the end, a read answers the end again.
+- A body that nobody reads is not read. What a server does with the rest of it is the server's.
+- Where the server fails to read, the read fails in the handler with what the server said.
+
+### 12.3 The response
+
+A response is a **status**, a list of **header lines**, and a **body**: either bytes, or a function that **pushes**
+pieces.
+
+- A status is from 200 to 599. The name of a header line is one or more of the letters, the digits and
+  ``!#$%&'*+-.^_`|~``, and its content holds no carriage return, no line feed and no U+0000. A handler's response that
+  breaks a rule is not written: the request is refused with `servingFailed`. So text from a request that a handler puts
+  in a header cannot begin another header.
+- A body that is pushed is run by the server, after it has written the status and the headers. The function is given
+  one to send a piece with, which answers whether the client is still there. **After it has answered that the client
+  has gone, nothing more is sent**, and it answers the same again.
+- `HEAD` is a method like the others here, and its handler answers as for any. Its response is written without its body,
+  and a body that is pushed is not run. That is the server's part.
+
+A **refusal** is answered with the status of section 10 and no body. `methodNotAllowed` has an `Allow` line, which lists
+the methods told, separated by a comma and a space. No other refusal has a header line. So a 401 has no
+`WWW-Authenticate` line: which scheme a client is asked for is not known here.
+
+### 12.4 Handlers and their rows
+
+A **binding** names a row by its kind, which holds its methods and pattern, and gives it a handler. No two rows of a
+valid surface have equal kinds. A binding says one of three forms, *typed*, *program* or *raw*, which is data for
+whoever reads the table and changes nothing in how a request is served. The binding of an inbound row has a **verifier**
+too.
+
+A surface can be served when its bindings have no fault. Every fault is told, in this order:
+
+1. `noHandler`, for each row that no binding names, by row;
+2. for each binding, by binding: `noSuchRow`, where it names no row; then `noVerifier`, where it is of an inbound row and
+   has none, or `verifierNotInbound`, where it has one and is not;
+3. `secondHandler`, for each binding that names a row an earlier one names, with the first that does.
+
+### 12.5 The order
+
+1. The head step. Where it refuses, that is answered.
+2. The row's time begins (section 12.6). Where it is zero, it is over, and nothing is asked.
+3. The admission step. Where it refuses, that is answered.
+4. Where approval is needed, the application's function is asked, with the approval, and what it answers is the
+   response. The handler does not run, and the body is not read.
+5. For an inbound row, the whole body is read under the limit, and the verifier is asked, with the admission and the
+   bytes. A verifier that does not verify them refuses the request with `notVerified`.
+6. The handler is given the admission and the reader, and what it answers is the response. After a verifier, what it
+   reads is the bytes that were verified, as one piece, and then the end.
+
+**A request has one end**, which is the first of these to come: a response, a refusal, `bodyPastLimit`,
+`timeLimitReached`, a failure, or that the request was cancelled from outside. What comes after it changes nothing and
+is not told.
+
+Where a stage, the function that asks for an approval, a verifier or a handler **raises**, or cancels itself, the request
+is refused with `servingFailed`. What was raised is given to the application and is not in the response.
+
+A request that is **cancelled from outside**, as where its client has gone, is answered nothing.
+
+### 12.6 The time
+
+The row's time limit is counted from the match of the row to the answer. It covers the stages, the function that asks for
+an approval, the reading of the body, the verifier and the handler. It does not cover the writing of the response, so
+not a body that is pushed either.
+
+When the time is over the request is refused with `timeLimitReached` **at that moment**, whether or not what runs has
+looked at its cancellation. What runs is asked to stop. Code that does not look at that runs on, with nothing to read and
+with an answer that goes nowhere. An effect it has after the refusal it still has.
+
+A time limit of 4294967295 milliseconds may be taken as one millisecond less.
+
+### 12.7 What is noted
+
+Each request is noted once, after its end, with: the row; the verdict; how it ended, which is *answered*, *refused* with
+the reason and what was told, or *cancelled*; and the time taken until then. It holds no text of the request, and nothing
+that was raised.
+
+- The row is the one that matched. A refusal by rules 10 to 12 of section 8 names it too, and one by an earlier rule
+  names none.
+- There is no verdict where the request ended before there was one.
+
+What takes the note cannot change the response or hold it back: nothing waits for it, and where it raises, that is
+dropped. The same holds of what is given a failure.
+
+### 12.8 What this does not do
+
+- It does not note how the writing of a response went. A failure in a body that is pushed is the server's to report.
+- It does not stop code that does not look at its cancellation, and does not count how much of it runs.
+- It does not limit how many requests are served together, or how many notes wait for something that never takes them.
+- A body that is pushed does not read the request's body: the request has been answered, so its reader has stopped.
+
+## 13. The corpus
 
 Each file is a JSON object with `kind`, `description` and `vectors`.
 
@@ -552,6 +676,14 @@ Each file is a JSON object with `kind`, `description` and `vectors`.
   methods told.
 - `decisions.json`: a valid `surface`, the `rules`, a `request`, what the `stages` answer, the `calls` in order, and
   the `verdict`. A stage that is left out must not be asked.
+- `servings.json`: as `decisions.json`, with the pieces of the `body` as text, whether the verifier answers that they are
+  `verified`, and what the `handler` does; then, of the handler that `ran`, its row, the caller and the pieces it `read`;
+  the `response`, with its `status`, its `allow` line and its `body`; and the `record` of section 12.7. A handler that
+  `reads` or `ignoresTheBody` answers 200 with the text it read; one that `raises` raises; and one that `runsOutOfTime`
+  does nothing while the row's time passes. A verifier that is left out must not be asked. The application answers an
+  approval with 202 and the text `asked`.
+- `bindings.json`: a valid `surface`, the `bindings`, each with its row's kind, its `form` and `verifier` where it has one,
+  and the `faults` in order; none where the surface can be served.
 - `replays.json`: a list of `acts` on replay records, each `at` a number of milliseconds, with its `answer`. Numbers
   name attempts, and an attempt that was not told to run holds nothing. A digest is that of its `call`, with no
   arguments. An act is on the scope `ann` and the key `k-1` where it says no other. Times are in milliseconds.
@@ -559,8 +691,8 @@ Each file is a JSON object with `kind`, `description` and `vectors`.
 - `replay-keys.json`: a `text`, and whether it `isKey`.
 
 A surface's patterns are in the text form, or, where the text form cannot say one, a list of segments. A row leaves
-out a `bodyBytes` of zero, a `flood` limit it does not have, and `developmentOnly` where it is false. The other limits
-and the schema versions are left out, since they change no answer here.
+out a `bodyBytes` of zero, a `flood` limit it does not have, a `timeMilliseconds` of 1000, and `developmentOnly` where it
+is false. The schema versions are left out, since they change no answer here.
 
 A request leaves out its `headers` where they are one `Host` line that says `app.example`, and `unannouncedBody` where
 it is false. A null in it is a null.

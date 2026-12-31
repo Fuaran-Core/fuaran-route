@@ -40,8 +40,8 @@ type HeadRules = {
     DevelopmentBuild: bool
 }
 
-/// Why a request is refused: one member for each way the head step, and then each stage, can refuse. The set is
-/// closed, and a reason never carries text of the request.
+/// Why a request is refused: one member for each way the head step, then each stage, and then the serving of an
+/// admitted request can refuse. The set is closed, and a reason never carries text of the request.
 [<RequireQualifiedAccess>]
 type Reason =
     /// The target does not begin with `/`: it is in absolute form, or in no form a row can answer.
@@ -80,8 +80,17 @@ type Reason =
     | NotAdmitted
     /// The flood stage found the caller past the row's limit.
     | FloodLimitReached
+    /// More of the body came than the row's limit. The decision never answers this reason or one that follows: each
+    /// comes of serving a request, in `Serve`.
+    | BodyPastLimit
+    /// The verifier of an inbound row did not verify the bytes that came.
+    | NotVerified
+    /// The request was not answered within the row's time.
+    | TimeLimitReached
+    /// A function of the application raised, or what it answered cannot be written as a response.
+    | ServingFailed
 
-/// What a refusal tells the client. The set is closed; a web server's adapter turns each into a response.
+/// What a refusal tells the client. The set is closed, and `Response.ofTold` is the response each is answered with.
 [<RequireQualifiedAccess>]
 type Told =
     | BadRequest
@@ -93,6 +102,10 @@ type Told =
     | SignIn
     | Forbidden
     | TooManyRequests
+    /// The request was not answered in time.
+    | TimedOut
+    /// The application failed. It says nothing of how.
+    | Failed
 
 /// A refusal: the reason, which is for the application, and what the client is told.
 type Refused = { Reason: Reason; Told: Told }
@@ -129,14 +142,18 @@ module internal Refused =
                 Told.NotFound
             else
                 Told.MethodNotAllowed allowed
-        | Reason.BodyNotTaken -> Told.BodyTooLarge
+        | Reason.BodyNotTaken
+        | Reason.BodyPastLimit -> Told.BodyTooLarge
         | Reason.TooManyHeaders
         | Reason.HeaderTooLarge -> Told.HeadersTooLarge
         | Reason.CredentialRefused
         | Reason.NotIdentified -> Told.SignIn
         | Reason.CrossSite
-        | Reason.NotAdmitted -> Told.Forbidden
+        | Reason.NotAdmitted
+        | Reason.NotVerified -> Told.Forbidden
         | Reason.FloodLimitReached -> Told.TooManyRequests
+        | Reason.TimeLimitReached -> Told.TimedOut
+        | Reason.ServingFailed -> Told.Failed
 
     let because (reason: Reason) : Refused = {
         Reason = reason
@@ -380,22 +397,23 @@ module internal Head =
             |> Set.ofList
             |> Refused.methodNotAnswered
 
+    /// The head step. A refusal comes with the row that made it, where one had matched.
     let step
         (rules: HeadRules)
         (validated: ValidatedSurface<'requirement>)
         (request: RequestHead)
-        : Result<MatchedRequest<'requirement>, Refused> =
+        : Result<MatchedRequest<'requirement>, Row<'requirement> option * Refused> =
         let request = read request
 
         match Target.refusal request.Target with
-        | Some reason -> Error(Refused.because reason)
-        | None when not (Headers.namesDeclaredHost rules request) -> Error(Refused.because Reason.HostNotDeclared)
+        | Some reason -> Error(None, Refused.because reason)
+        | None when not (Headers.namesDeclaredHost rules request) -> Error(None, Refused.because Reason.HostNotDeclared)
         | None ->
             let answer = answer rules validated (Target.path request.Target)
 
             match Method.read request.Method, answer request.Method with
             | Some method, Some found ->
                 match Headers.refusal rules found.Row request with
-                | Some reason -> Error(Refused.by found.Row reason)
+                | Some reason -> Error(Some found.Row, Refused.by found.Row reason)
                 | None -> Ok(MatchedRequest(request, method, found.Row, found.Captures))
-            | _ -> Error(unmatched answer)
+            | _ -> Error(None, unmatched answer)

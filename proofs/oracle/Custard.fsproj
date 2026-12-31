@@ -13,6 +13,7 @@
     <Compile Include="RouteModel.fs" />
     <Compile Include="DecisionModel.fs" />
     <Compile Include="ReplayModel.fs" />
+    <Compile Include="BodyModel.fs" />
   </ItemGroup>
 </Project>
 

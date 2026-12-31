@@ -8,6 +8,7 @@
   <ItemGroup>
     <Compile Include="Observed.fs" />
     <Compile Include="ReplayActs.fs" />
+    <Compile Include="Served.fs" />
     <Compile Include="Corpus.fs" />
     <Compile Include="Draw.fs" />
     <Compile Include="CorpusTests.fs" />
@@ -15,6 +16,8 @@
     <Compile Include="Differential.fs" />
     <Compile Include="DecisionTests.fs" />
     <Compile Include="DecisionDifferential.fs" />
+    <Compile Include="ServeDifferential.fs" />
+    <Compile Include="ServeTests.fs" />
     <Compile Include="ReplayDifferential.fs" />
     <Compile Include="ReplayTests.fs" />
     <Compile Include="Ladder.fs" />

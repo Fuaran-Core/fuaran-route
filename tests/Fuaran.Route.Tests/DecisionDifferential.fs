@@ -98,7 +98,7 @@ let private ofCaller (caller: DecisionModel.caller<'principal, 'scope>) : Caller
 (* ---- the comparison ---- *)
 
 /// One question for the decision: everything it reads.
-type private Question<'principal, 'scope, 'requirement> = {
+type Question<'principal, 'scope, 'requirement> = {
     Surface: ValidatedSurface<'requirement>
     Rules: HeadRules
     Stages: Stages<'principal, 'scope, 'requirement>
@@ -106,7 +106,7 @@ type private Question<'principal, 'scope, 'requirement> = {
 }
 
 /// What the oracle answers: the verdict, and the calls in order.
-let private expected (question: Question<'principal, 'scope, 'requirement>) =
+let expected (question: Question<'principal, 'scope, 'requirement>) =
     let model = toSurface question.Surface.Surface
     let rules = toRules question.Rules
     let request = toHead question.Request
@@ -185,6 +185,35 @@ let private expected (question: Question<'principal, 'scope, 'requirement>) =
                 ))
 
     verdict, calls
+
+/// The row the head step has when it matches a request or refuses it for the row's own rules, by its position. A host
+/// that keeps a record of a refusal names it.
+let rowReached (question: Question<'principal, 'scope, 'requirement>) : int option =
+    let model = toSurface question.Surface.Surface
+    let rules = toRules question.Rules
+    let request = toHead question.Request
+
+    let reached =
+        match DecisionModel.head rules model request with
+        | DecisionModel.HMatched _ -> true
+        | DecisionModel.HRefused refused ->
+            match refused.reason with
+            | DecisionModel.WBody
+            | DecisionModel.WManyHeaders
+            | DecisionModel.WLargeHeader -> true
+            | _ -> false
+
+    if reached then
+        match
+            DecisionModel.head_answer
+                (DecisionModel.existing rules model)
+                request.verb_text
+                (DecisionModel.path_part request.raw_target)
+        with
+        | RouteModel.OSome found -> Some(List.findIndex ((=) found.answering) model.rows)
+        | RouteModel.ONone -> None
+    else
+        None
 
 /// What of the library is compared.
 type private Library<'principal, 'scope, 'requirement> =
@@ -279,7 +308,7 @@ let private over (library: Library<_, _, _>) (tally: Tally) (question: Question<
                 question.Rules
     ]
 
-let private drawnSurfaces (rng: Random) (count: int) = [
+let drawnSurfaces (rng: Random) (count: int) = [
     for _ in 1..count do
         let surface = Draw.decidedSurface rng
 
@@ -307,11 +336,28 @@ let private overDrawn (library: Library<string, int, int>) (tally: Tally) (seed:
 
 let private surfacesPerSeed = 3000
 
+/// The cases a decision never answers: they come of serving a request that was admitted.
+let private onlyInServing =
+    set [
+        caseOf Reason.BodyPastLimit
+        caseOf Reason.NotVerified
+        caseOf Reason.TimeLimitReached
+        caseOf Reason.ServingFailed
+        caseOf Told.TimedOut
+        caseOf Told.Failed
+    ]
+
+let private casesOfType (union: Type) = [
+    for case in Microsoft.FSharp.Reflection.FSharpType.GetUnionCases union do
+        if not (onlyInServing.Contains case.Name) then
+            case.Name
+]
+
 let private mustReach = [
-    for reason in Microsoft.FSharp.Reflection.FSharpType.GetUnionCases typeof<Reason> do
-        "refused: " + reason.Name, 20
-    for told in Microsoft.FSharp.Reflection.FSharpType.GetUnionCases typeof<Told> do
-        "told: " + told.Name, 20
+    for reason in casesOfType typeof<Reason> do
+        "refused: " + reason, 20
+    for told in casesOfType typeof<Told> do
+        "told: " + told, 20
     "told nothing by a row of a development build", 20
     "a surface with a row this build does not have", 100
     "served: Anonymous", 20

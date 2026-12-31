@@ -366,6 +366,38 @@
       }
     },
     {
+      "id": "route-body-within-limit",
+      "level": "proved",
+      "statement": "Whatever a handler reads, in whatever order it reads and the request is answered, the pieces its reader hands on come to no more than the row's limit; and they are the first of the pieces that came, each whole, unchanged and once. After a refusal or an answer nothing more is handed on, and after the end of a body nothing but the end is told.",
+      "boundary": "About the model in `proofs/BodyModel.fst`, whose sizes are natural numbers; the library counts in unsigned 64-bit integers, by subtraction from the limit alone (`body-sizes-fit`). Each act is one step, so two reads at once are outside it. A server may have read more than it handed over.",
+      "evidence": {
+        "theorem": "body_within_limit",
+        "supporting": [
+          "handed_in_order",
+          "closed_for_good",
+          "closed_hands_nothing",
+          "ended_hands_nothing"
+        ],
+        "model": "proofs/BodyTheorems.fst",
+        "prover": "proofs/proofs-kit.json"
+      }
+    },
+    {
+      "id": "route-body-refused-exactly",
+      "level": "proved",
+      "statement": "A body within the limit is handed on whole, piece by piece and then its end, and is not refused. A body that is read to its end is refused exactly where more than the limit came. Whatever else is done, a refusal is given only where more than the limit came.",
+      "boundary": "A body that is not read is not refused. How long a body is, is what the server handed over (`body-as-the-server-received-it`).",
+      "evidence": {
+        "theorem": "refused_exactly",
+        "supporting": [
+          "whole_body_handed_on",
+          "refused_only_past_the_limit"
+        ],
+        "model": "proofs/BodyTheorems.fst",
+        "prover": "proofs/proofs-kit.json"
+      }
+    },
+    {
       "id": "route-differential",
       "level": "tested",
       "statement": "The oracle extracted from `proofs/RouteModel.fst` and the shipped library answer alike: every refusal in order, with raw rows allowed and refused; the row that answers a request, with what its captures read; what the pattern reader and writer answer; and each kind's class and case rule. They are compared over the corpus and over drawn surfaces, requests and pattern texts. A tally shows that each form of segment, each refusal, an overlap through text around a capture, both case rules and an overlap across them were reached, and two perturbed libraries fail the comparison.",
@@ -444,7 +476,7 @@
     {
       "id": "route-admission-value",
       "level": "tested",
-      "statement": "No public constructor and no public function makes an admission: one is read out of a verdict to serve, and only the admission step answers that verdict from a matched request, which only the head step makes. Neither type is a record or a union, so neither can be copied with a change, and no serialised text is read back as an admission. The library has one handler type, and it takes an admission. A reason holds no text of the request.",
+      "statement": "No public constructor and no public function makes an admission: one is read out of a verdict to serve, and only the admission step answers that verdict from a matched request, which only the head step makes. Neither type is a record or a union, so neither can be copied with a change, and no serialised text is read back as an admission. Every handler type the library has takes an admission: `RouteHandler`, its one delegate, and the function `RowHandler`. A reason holds no text of the request.",
       "boundary": "Read off the public surface by reflection. `Unchecked.defaultof`, which gives a null, and reflection over internal members are outside the claim. A host that writes a stage that admits everybody holds an admission for everybody.",
       "evidence": {
         "family": "Decision",
@@ -527,6 +559,166 @@
       }
     },
     {
+      "id": "route-body-differential",
+      "level": "tested",
+      "statement": "The reader that a served handler is given hands on what the oracle extracted from `proofs/BodyModel.fst` hands on, and the request is refused where the oracle refuses, over drawn limits from 0 to 2^64 - 1, pieces from none to the largest length, reads after the end, after an answer and after a refusal. A tally shows that each was reached, more than 2^32 bytes handed on among them. Four readers with a mistake in them fail the comparison.",
+      "boundary": "Seeded draws, not every input. The reads are one after another.",
+      "evidence": {
+        "family": "Proofs.Serve",
+        "cases": [
+          "the oracle and the reader a handler is given agree over drawn limits and pieces, seed 20261229",
+          "the oracle and the reader a handler is given agree over drawn limits and pieces, seed 4099",
+          "the oracle and the reader a handler is given agree over drawn limits and pieces, seed 73",
+          "the drawn limits and pieces reach every case worth reaching",
+          "a copy of the reader with no mistake passes the comparison",
+          "a reader that hands on the piece that goes past the limit fails the comparison",
+          "a reader that hands on the part of a piece that fits fails the comparison",
+          "a reader that leaves a piece out and reads on fails the comparison",
+          "a reader that ends a body at the limit and refuses nothing fails the comparison"
+        ],
+        "host": "tests/Fuaran.Route.Tests/ServeDifferential.fs",
+        "model": "proofs/BodyModel.fst",
+        "artifact": "proofs/oracle/BodyModel.fs",
+        "seeds": [
+          "20261229",
+          "4099",
+          "73"
+        ]
+      }
+    },
+    {
+      "id": "route-serve-only-on-admission",
+      "level": "tested",
+      "statement": "The shipped serve function runs a handler where the oracle extracted from `proofs/DecisionModel.fst` answers serve, and nowhere else: once, the one bound to the row that matched, with the caller the oracle names. Every other request is answered as the specification says for the oracle's reason, and noted with it. The exceptions are those the specification makes: a row with no time, and an inbound row whose body is past the limit or is not verified. They are compared over the corpus and over drawn surfaces, rules, requests, stage answers, bodies and handlers. A tally shows that each verdict, each reason and each thing told was reached. Five serve functions with a mistake in them fail the comparison, one that runs the handler for a caller who was refused and one that runs it where approval is needed among them.",
+      "boundary": "A finite corpus and seeded draws, not every input. What follows a verdict is written down once in the test, from the specification, and is not modelled in F*. A host that calls a handler in some other way is outside it.",
+      "evidence": {
+        "family": "Proofs.Serve",
+        "cases": [
+          "a handler runs where the oracle answers serve and nowhere else, over drawn requests, seed 20261229",
+          "a handler runs where the oracle answers serve and nowhere else, over drawn requests, seed 4099",
+          "a handler runs where the oracle answers serve and nowhere else, over drawn requests, seed 73",
+          "the drawn requests reach every verdict, every reason and everything told",
+          "over the corpus, a handler runs where the decision is to serve and nowhere else",
+          "a serve function that runs the handler for a caller who was refused fails the comparison",
+          "a serve function that runs the handler where approval is needed fails the comparison",
+          "a serve function that cuts a body to the limit fails the comparison",
+          "a serve function that hides a failure fails the comparison",
+          "a serve function that tells a client the reason fails the comparison"
+        ],
+        "host": "tests/Fuaran.Route.Tests/ServeDifferential.fs",
+        "model": "proofs/DecisionModel.fst",
+        "artifact": "proofs/oracle/DecisionModel.fs",
+        "seeds": [
+          "20261229",
+          "4099",
+          "73"
+        ]
+      }
+    },
+    {
+      "id": "route-serve-body",
+      "level": "tested",
+      "statement": "A body that nobody reads is not read. Past the limit the request is refused at once, though the handler goes on or answers a success; so is a body that no header told of, by a row that takes none. After an answer or a time-out nothing more is handed on, a piece that was on its way included, and the server's read is told to stop. A body of 200000 pieces is read. The handler of an inbound row reads the bytes its verifier was given.",
+      "boundary": "The largest limit costs no memory by itself, but the body of an inbound row is held whole, up to its limit.",
+      "evidence": {
+        "family": "Serve",
+        "cases": [
+          "a body nobody reads is not read, and one read after the answer is not either",
+          "a handler ended by the limit reads nothing afterwards, and a read that waits is given up",
+          "a piece that comes after the answer is not handed on",
+          "a body of very many pieces is read without a deep stack",
+          "a body past the limit is refused at that moment, whatever its handler does",
+          "a body that no header told of is refused by a row that takes none, once it is read",
+          "a limit that no memory could hold costs none",
+          "a read that the server fails raises in the handler"
+        ],
+        "host": "tests/Fuaran.Route.Tests/ServeTests.fs"
+      }
+    },
+    {
+      "id": "route-serve-time-limit",
+      "level": "tested",
+      "statement": "At the row's time, and not before, the request is refused: where the handler ignores its cancellation and never answers, where it never gives its thread back, and where the time goes in a stage, the asking for an approval, the reading of the body or a verifier. What a handler answers or raises after that changes nothing, is not noted, and is not left unobserved. A limit of zero asks nothing, and the largest limit serves.",
+      "boundary": "By a clock moved by hand, so it says nothing of how late a system's timer is. Code that ignores its cancellation runs on after the refusal, and an effect it then has, it has. A body that is pushed is not under the limit.",
+      "evidence": {
+        "family": "Serve",
+        "cases": [
+          "a handler that ignores its cancellation and never answers is answered for at the limit",
+          "a handler that never gives its thread back holds no answer",
+          "a handler that answers or raises late changes nothing, and is noted once",
+          "what a handler raises late is observed",
+          "a limit of zero asks nothing, and the largest limit serves, by the system's clock too",
+          "the time covers a stage, the approval, the body and a verifier",
+          "a handler that looks at its cancellation is ended at the limit, and one that answered is not"
+        ],
+        "host": "tests/Fuaran.Route.Tests/ServeTests.fs"
+      }
+    },
+    {
+      "id": "route-serve-raises-nothing-to-a-client",
+      "level": "tested",
+      "statement": "Where a stage, the asking for an approval, a verifier or a handler raises or cancels itself, the request is refused as a failure with an empty body, and what was raised is given to the host. So is a response with a status outside 200 to 599, or with a header line that is not one line. A request cancelled from outside is answered nothing, and is noted as cancelled and not as a time-out.",
+      "boundary": "What a pushed body raises is raised in the server, which has written the status by then.",
+      "evidence": {
+        "family": "Serve",
+        "cases": [
+          "what raises is refused as a failure, and is handed to the host and to nobody else",
+          "a handler that cancels itself is a failure, and not one that is waited for",
+          "a response that cannot be written as one is a failure",
+          "a request cancelled from outside is answered nothing, and is no time-out"
+        ],
+        "host": "tests/Fuaran.Route.Tests/ServeTests.fs"
+      }
+    },
+    {
+      "id": "route-serve-record",
+      "level": "tested",
+      "statement": "Each request is noted once, two hundred served together included, with its row where one matched, its verdict where there was one, how it ended and the time until then. A record and the response to a refusal hold no text of the request. What takes the record cannot change the response or hold it back: one that raises, one that never answers and one that keeps its thread were tried.",
+      "boundary": "A record can be lost when the process stops. The row in a record is the application's own data.",
+      "evidence": {
+        "family": "Serve",
+        "cases": [
+          "each request is noted once",
+          "a record and a refusal's response hold no text of the request",
+          "a sink that raises, that never answers or that holds its thread changes no answer",
+          "the time taken runs to the answer, and not to the end of a pushed body",
+          "a refusal by the head step names the row that made it, and no other does"
+        ],
+        "host": "tests/Fuaran.Route.Tests/ServeTests.fs"
+      }
+    },
+    {
+      "id": "route-refusal-response-total",
+      "level": "tested",
+      "statement": "Everything a client can be told, with every set of methods, has a response: the status the specification gives it, no body, and an `Allow` line for the methods and no other header. A row of a development build that refuses while it is serving is answered as a row that is not there. A body that is pushed sends nothing after it was told that the client has gone.",
+      "boundary": "Which status is right for a reason is a judgement, with its reasons in DECISIONS.md.",
+      "evidence": {
+        "family": "Serve",
+        "cases": [
+          "everything that is told has a response, with no body and no reason",
+          "a row of a development build refuses in serving as if nothing were there",
+          "a piece pushed after the client has gone is not written",
+          "a pushed body uses what its handler opened, and reads no more of the request"
+        ],
+        "host": "tests/Fuaran.Route.Tests/ServeTests.fs"
+      }
+    },
+    {
+      "id": "route-binding",
+      "level": "tested",
+      "statement": "Only `ServedSurface.bind` makes a surface that can be served, and the one function that takes a server's request takes such a surface. It is made only where each row has one handler, each handler a row, and each inbound row and no other a verifier. In drawn valid surfaces no two rows have equal kinds, so a kind names one row, and the order of the bindings changes nothing.",
+      "boundary": "Read off the public surface by reflection. The full lists of faults are the corpus's. That a verifier verifies is its own contract (`handlers-take-the-admission`).",
+      "evidence": {
+        "family": "Serve",
+        "cases": [
+          "only `bind` makes a surface that can be served, and serving takes nothing else",
+          "no two rows of a valid surface have one kind, so a kind names its row",
+          "bindings in any order serve each row by its own handler"
+        ],
+        "host": "tests/Fuaran.Route.Tests/ServeTests.fs"
+      }
+    },
+    {
       "id": "ladder-holds-to-the-tree",
       "level": "tested",
       "statement": "This file is checked against the repository: every proved row names declarations of a model on the roster, every lemma of a checked model is named by a proved row, every tested row's cases exist, every assumed row states its assumption, class and closure, and every named file exists. A mutation for each rule is refused.",
@@ -560,14 +752,36 @@
       }
     },
     {
+      "id": "body-as-the-server-received-it",
+      "level": "assumed",
+      "statement": "The function that reads the next piece answers the bytes of this request's body, in the order they came, each once, and then the end; it answers the end only where the body was complete, and raises where it was cut off. The server writes the response it is answered: nothing to a request for `HEAD` after the headers, and no more of a pushed body than it is given.",
+      "boundary": "The library counts what it is handed. Bytes a server read and dropped, or a body cut off and told as ended, are not seen here.",
+      "class": "host-premise",
+      "closes": "permanent",
+      "evidence": {
+        "assumption": "a server hands over the body it received, whole or with a failure, and writes the response it is given"
+      }
+    },
+    {
+      "id": "clock-and-timer-keep-time",
+      "level": "assumed",
+      "statement": "The `TimeProvider` a host gives measures time that does not go back, and its timer fires once the time has passed and not before.",
+      "boundary": "A timer that never fires leaves a request open for as long as its handler runs. A system's timer fires some milliseconds late, and later where no thread is free.",
+      "class": "host-premise",
+      "closes": "permanent",
+      "evidence": {
+        "assumption": "the timer that ends a request fires at the row's time limit"
+      }
+    },
+    {
       "id": "handlers-take-the-admission",
       "level": "assumed",
-      "statement": "The code that serves a row is reached through `RouteHandler`, whose parameter is the admission. A handler of that type cannot be called for a request nobody admitted.",
+      "statement": "The code that serves a row is reached through `Serve.request`, or through a `RouteHandler` that the host calls. Each gives a handler the admission. Neither can be called for a request nobody admitted. A verifier verifies: it answers yes only for bytes that came from the system the row is for.",
       "boundary": "A function a host calls by some other way, or writes with no such parameter, is outside every claim here.",
       "class": "host-premise",
       "closes": "permanent",
       "evidence": {
-        "assumption": "each row is served by a `RouteHandler`, and by nothing else"
+        "assumption": "each row is served by the handler bound to it or by a `RouteHandler`, and by nothing else; and a verifier's answer is right"
       }
     },
     {
@@ -659,6 +873,17 @@
       }
     },
     {
+      "id": "body-sizes-fit",
+      "level": "assumed",
+      "statement": "The model's sizes are natural numbers and the library's are an unsigned 64-bit limit and a 32-bit length of a piece, which is never negative. The library compares a length with what is left and subtracts it, so no step leaves the range.",
+      "boundary": "`route-body-differential` tries the largest limit and the longest piece.",
+      "class": "model-bridge",
+      "closes": "permanent",
+      "evidence": {
+        "assumption": "the length of a piece in .NET is from 0 to 2^31 - 1, and widens to 64 bits as itself"
+      }
+    },
+    {
       "id": "prover-extractor-and-compiler-trusted",
       "level": "assumed",
       "statement": "The proved rows rest on F* and Z3; the differential rests also on F*'s F# extraction, held byte for byte to a fresh run, and on the F# compiler and runtime.",
@@ -672,7 +897,7 @@
     {
       "id": "choices-the-language-left-open",
       "level": "policy",
-      "statement": "What a trailing capture takes, what a path is, how each kind compares case, what a raw row's class is, how a brace is written, which targets are refused, which classes call for the cross-site check, where each stage stands, what each reason tells, when a replay record ends and what an attempt after its end is told are choices, not theorems. They are recorded with their reasons.",
+      "statement": "What a trailing capture takes, what a path is, how each kind compares case, what a raw row's class is, how a brace is written, which targets are refused, which classes call for the cross-site check, where each stage stands, what each reason tells and with which status, what the time limit covers, when a replay record ends and what an attempt after its end is told are choices, not theorems. They are recorded with their reasons.",
       "boundary": "A decision may be revisited; the specification says what holds at a version.",
       "evidence": {
         "document": "DECISIONS.md"

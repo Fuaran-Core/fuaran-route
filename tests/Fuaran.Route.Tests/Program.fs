@@ -14,6 +14,8 @@ let private tests =
         DecisionTests.tests
         Differential.tests
         DecisionDifferential.tests
+        ServeTests.tests
+        ServeDifferential.tests
         ReplayTests.tests
         ReplayDifferential.tests
         Ladder.tests

@@ -69,8 +69,8 @@ type Verdict<'principal, 'scope, 'requirement> =
     | NeedsApproval of Approval<'principal, 'scope, 'requirement>
     | Refused of Refused
 
-/// What serves a row. It takes an admission, so it cannot be called for a request no decision admitted. It is the only
-/// handler type of this library.
+/// What serves a row, where an application matches the verdict and calls it. It takes an admission, so it cannot be
+/// called for a request no decision admitted. A handler of a `ServedSurface` is a `RowHandler`, which takes one too.
 type RouteHandler<'principal, 'scope, 'requirement, 'answer> =
     delegate of Admission<'principal, 'scope, 'requirement> -> Async<'answer>
 
@@ -174,7 +174,7 @@ module Decision =
         (surface: ValidatedSurface<'requirement>)
         (request: RequestHead)
         : Result<MatchedRequest<'requirement>, Refused> =
-        Head.step rules surface request
+        Head.step rules surface request |> Result.mapError snd
 
     /// The admission step: ask the stages in order and stop at the first refusal.
     let admit

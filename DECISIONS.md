@@ -177,9 +177,10 @@ request.
   the reason stays exact for the person developing it.
 - *A path that answers another method says which.* That a path exists is not a secret for a row that every build has:
   a row that must not be known of is a row of a development build.
-- *What is told names no status number.* The adapter to a server writes the response.
+- *What is told names no status number.* The response that says it does (D17).
 
-**The admission is a class with no public constructor**, and `RouteHandler` is the one handler type and takes one. A
+**The admission is a class with no public constructor**, and every handler type takes one: `RouteHandler`, for a caller
+of `Decision` that has an answer of its own, and `RowHandler`, which serving runs (D17). A
 record would have been simpler and could be written by anyone, or copied with another row in it. An admission can be
 kept and used twice; nothing here says otherwise. `Unchecked.defaultof` and reflection are outside the claim, and
 `proofs.json` says so.
@@ -236,8 +237,80 @@ gave them, can name them by that.
 **A reply is kept as it was given, a failure included.** Abandon is for a handler that had no effect and for nothing
 else.
 
-**Waiting is an answer.** The library reads no clock and starts no timer. There is no function here that runs a handler
+**Waiting is an answer.** The replay functions read no clock and start no timer; serving does (D17). There is no function here that runs a handler
 between a begin and a complete: the specification gives the order of a host's acts in words.
 
 **The store in memory has no limit on records that have not ended.** To drop one early would let a call run twice, and
 to refuse a new one is a limit on callers, which a host has other means for.
+
+## D17: Serving is a function from a request to a response, and a server is an adapter to it
+
+The library had a decision and left running the handler to each host. Then every host writes the same things again, the
+count of the body and the time limit among them, and a mistake in one is a request served that was not admitted. One
+function now takes a request and answers a response. A server hands it a head and a function that reads the next piece,
+and writes what it is answered. The library still depends on `FSharp.Core` alone and knows no server.
+
+**A handler is bound to a row by the row's kind.** The kind holds the methods and the pattern, two rows of a valid surface
+never have equal kinds, and a reader sees the route beside its handler. A position would change when a row is added.
+
+- *Every fault is told, and none is left for a request to find.* A surface with a row that has no handler cannot be
+  served, by its type.
+- *A verifier is part of the binding of an inbound row.* An inbound row is identified by what it presents, and the usual
+  proof is a signature over the exact bytes of the body, which no stage has seen. Were it the handler's to check, a
+  handler that forgets would compile. A verifier on another row is a fault, because somebody expected it to run where
+  the table says nothing is presented.
+- *The handler then reads the bytes that were verified*, and not the server's again, so what is acted on is what was
+  verified.
+
+**`RowHandler` is a function, and `RouteHandler` stays as it is.** `RouteHandler` answers a type of the caller's, and has no
+body to read. A host that serves in its own way still needs it.
+
+**The library counts the body, and the handler cannot answer past the limit.** The refusal is made where the count is, not
+where the handler looks at what its read answered. A handler that ignores it and answers 200 has answered nothing. The
+piece that goes past the limit is dropped whole: a part of it would look like a body that ended.
+
+**A time limit is a refusal at an instant, and not a request to a handler.** Code that does not look at its cancellation
+would otherwise hold a request for ever. The price is that such code runs on after its caller was refused. Nothing in
+.NET can stop it, and the alternative, waiting for it, protects nobody.
+
+- *It covers everything from the match to the answer, the stages included.* A slow lookup holds a request as a slow
+  handler does. The row says one number, and it is the time a caller waits for the response to begin.
+- *It does not cover a body that is pushed.* Such a body may be open for hours by design. The server knows whether the
+  client reads.
+- *It is told as 503.* 504 would say that this server waited for another one. 408 would say that the client was slow.
+
+**Four reasons and two things told are added**, and a decision answers none of them.
+
+- `BodyPastLimit` is told as a body too large, as `BodyNotTaken` is. They are two reasons because one is known from the
+  headers, before any stage is asked, and the other only when the bytes have come.
+- `NotVerified` is told as forbidden. It is not told as a need to sign in: the caller is another system, whose key or
+  bytes are wrong, and there is no page to send it to.
+- `TimeLimitReached` and `ServingFailed` are told as `TimedOut` and `Failed`. None of the eight things told before says
+  either.
+- *A row of a development build tells that nothing is there for these too.*
+- *A new member of a closed set breaks a complete match.* Nobody has been given 0.1.0, so nothing is broken by it here.
+  After a release the same change moves the version.
+
+**What raises is refused as a failure, and given to the application apart from the record.** An exception may hold any
+text, and the record holds none of the request's. What is raised after the end is dropped: the request has been told of
+once.
+
+**The record is not waited for.** A log that is slow or has stopped then costs no request. The price is that a record can be
+lost when a process stops, and that notes pile up where nothing takes them.
+
+**An approval is answered by a function of the application.** The library cannot know whether to answer that somebody was
+asked, or to wait. The function has the row's time, so one that waits for a person needs a row that allows it.
+
+**A refusal has no body, and an application does not change it here.** What a client learns is decided in one place (D15).
+An application that wants a page for a 404 puts it in what writes the response, where it sees the status.
+
+**A response is checked before it is given to the server.** A line end in a header lets text from a request begin another
+header or the body. Servers differ in whether they refuse one, so it is refused here. A status under 200 is not a
+response that ends a request.
+
+**The clock is given.** A `TimeProvider` has the time and the timers, so the tests move the time by hand. The replay
+functions still read none (D16).
+
+**The model covers the count and nothing else.** Whether the reader hands on more than the limit is arithmetic over any list
+of pieces, so it is proved. The one end of a request is a race between threads. A model of that would be a model of .NET,
+and it is tested.

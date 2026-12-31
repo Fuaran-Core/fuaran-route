@@ -3,6 +3,11 @@ module RouteModel
 #nowarn "26" "40" "49" "64" "1182" "3220"
 open FStarCustard
 
+type opt<'a> =
+  | ONone
+  | OSome of 'a
+
+
 let is_digit (c : bigint) : bool =
   ((Prims.op_Greater_Equals c (48I)) && (Prims.op_Less_Equals c (57I)))
 
@@ -23,11 +28,6 @@ let rec append (xs : list<'a>) (ys : list<'a>) : list<'a> =
   (match xs with
    | [] -> ys
    | (x :: rest) -> (x :: (append rest ys)))
-
-type opt<'a> =
-  | ONone
-  | OSome of 'a
-
 
 type http_method =
   | MGet
