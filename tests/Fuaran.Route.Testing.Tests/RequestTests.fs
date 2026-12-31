@@ -219,7 +219,6 @@ let tests =
                 "X", ""
                 "X", "\u00a0a\u000b"
                 "host", " own.example\t"
-                "content-length", "\t3 "
                 "X", null
             ]
 
@@ -232,24 +231,39 @@ let tests =
                 "X", ""
                 "X", "\u00a0a\u000b"
                 "host", "own.example"
-                "content-length", "3"
                 "X", null
             ]
 
-            let request = HttpByteRequest.post "/a" lines (utf8 "abc")
-            Expect.equal (linesOf (given request)) bare "every line, in its order, and none added"
+            let sent = given (HttpByteRequest.ofText (HttpRequest.get "/a" lines))
+            Expect.equal (linesOf sent) bare "every line, in its order, and none added"
+
+            let announced =
+                given (HttpByteRequest.post "/a" [ "content-length", "\t3 " ] (utf8 "abc"))
+
+            Expect.equal (linesOf announced).[1..] [ "content-length", "3" ] "a length is read without them"
+
+            // Seen by what the table answers, so that nothing after the change can take them off unseen.
+            let spaced = [ "Host", " app.example" ]
+
+            let answer (asSent: ServerRequest -> ServerRequest) =
+                let options = {
+                    Loopback.toHost "app.example" with
+                        AsSent = asSent
+                }
+
+                (Loopback.transport options (hostFor (Handed())) (tableOf textRow))
+                    .SendBytes(HttpByteRequest.ofText (HttpRequest.get "/b" spaced))
+                |> within
+                |> _.StatusCode
+
+            Expect.equal (answer id) 200 "the host is a declared one"
 
             let asWritten (sent: ServerRequest) = {
                 sent with
-                    Head.Headers = [ for name, content in lines -> { Field = name; Content = content } ]
+                    Head.Headers = [ for name, content in spaced -> { Field = name; Content = content } ]
             }
 
-            let options = {
-                Loopback.toHost "app.example" with
-                    AsSent = asWritten
-            }
-
-            Expect.equal (linesOf (givenWith options request)) lines "a test sends them as they are")
+            Expect.equal (answer asWritten) 400 "and is none where a test sends it as it is")
 
         testCase "a Host line of the request wins, and a test can send none or two" (fun () ->
             let hosts (options: LoopbackOptions) (url: string) (lines: (string * string) list) =
