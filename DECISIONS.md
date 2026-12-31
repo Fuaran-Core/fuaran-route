@@ -314,3 +314,69 @@ functions still read none (D16).
 **The model covers the count and nothing else.** Whether the reader hands on more than the limit is arithmetic over any list
 of pieces, so it is proved. The one end of a request is a race between threads. A model of that would be a model of .NET,
 and it is tested.
+
+## D18: The Kestrel adapter hands over what the server received, and decides nothing
+
+Every host on ASP.NET Core would write the same code between Kestrel and `Serve.request`, and the first mistake in it is the
+one the head step exists for: a target built from a path that was already decoded. It is a second package, so the library
+still takes no server on. It has no rule of its own about access, a limit or a refusal.
+
+**The raw target, and nothing else.** The framework offers a path, a path base and a query, each decoded or changed by what
+stands in front. A target put together from them would match what was not sent.
+
+**What the server refuses is named in the tests, and not claimed.** Kestrel answers some hostile requests before any code of
+ours runs. The tests list them, and fail in both directions: a new version of the server that lets one through, or stops
+one more, is seen. The library's own refusals are told and noted; these are not.
+
+**The server's limit on a body is turned off for each request.** It would refuse a body that a row allows, with a failure in
+the middle of a read. Raising it to the largest row's would need the adapter to read the rows, and would still be a second count of
+the same bytes. The library's count is the limit. A body that nobody reads is bounded by the server, which drops it for a
+few seconds and then ends the connection.
+
+**The mount is the end of the pipeline.** Were it to pass on what no row answers, a route added after it would be served with
+no row, and the table would not be the whole of what is served. What stands in front can still answer without the table. That
+is in view where the application is composed, and cannot be prevented here.
+
+**A client that has gone is a cancellation and not a failure**, in a read too, where the server tells it by raising. Else every
+closed browser would be an error in the log. A body that is broken or too slow is a failure, as the server tells it. The
+library has no refusal for it, and one made here would be a decision.
+
+**A pushed response is registered before its first byte, under a key the host names.**
+
+- *The key is given by a function of the head and the principal.* A response does not say whose it is. The adapter notes what
+  identify answered, so the caller is not looked up again.
+- *A register can refuse.* A session can end between identify and the registration, and a stream opened then would outlive it.
+  The adapter hands over how many closes there had been before identify was asked. That needs no clock, and a register that
+  can look the session up may do that and leave the number alone.
+- *The register in memory refuses where it no longer knows.* It keeps a stated number of closed keys, so its size is bounded. A
+  refused stream is opened again by its client. One that outlives its session is not noticed.
+- *A closed stream is cut off, not ended.* A proper end would tell the client that it has the whole body. It is also the only
+  way to end a flush that waits for a client that does not read.
+- *The function that pushes learns of it at its next push.* The library gives it no other sign, and a function that pushes
+  nothing for an hour holds its response open for that hour.
+
+**What a handler says of the framing is dropped**, and not refused. A length that is wrong would cut the body or leave the
+client waiting; the server knows the right one. A handler carried over from another framework often has the line.
+
+**A header line the server refuses is answered as a failure.** The library checks the characters that could begin another
+line. Kestrel refuses more, and only when the line is set. Nothing has been written then, so the client can still be
+answered as the library answers a failure.
+
+**The server's limits are set here, and have defaults.** They are the only limits on what comes before the decision. Kestrel's
+own allow a header block of 32768 bytes and 100 lines, and the same is kept, stated. A limit under what the head rules allow
+would refuse what the table takes, so it stops the start. The server counts bytes over all lines and the rules count
+characters of one, so what can be held is that one line of the largest size fits.
+
+**An application that must not run does not start, and every reason is told at once.**
+
+- *The posture has no default.* A default of production stops every first try; a default of development goes unnoticed where
+  it matters.
+- *The trusted proxies are read where the framework's middleware reads them.* A second setting could say one thing while the
+  middleware did another. The framework's own entries for the local machine do not count, since nobody chose them; and two
+  empty lists trust every peer. An application with no proxy in front has no such range to name, and this version has no
+  answer for it but the development posture.
+- *The floor is 10.0.16*, for the runtime and for the framework apart, since they can be installed apart. Published security
+  advisories of the platform name releases of .NET 10 before it.
+- *Another server is refused*, a test server among them. The raw target is a promise of Kestrel's, and one that hands over a
+  decoded path would undo the head step without a sign.
+- *It raises.* A result can be ignored, and then the application would serve with nothing mounted or with what was refused.

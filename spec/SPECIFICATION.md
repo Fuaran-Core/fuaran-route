@@ -660,12 +660,141 @@ dropped. The same holds of what is given a failure.
 
 ### 12.8 What this does not do
 
-- It does not note how the writing of a response went. A failure in a body that is pushed is the server's to report.
+- It does not note how the writing of a response went. A failure in a body that is pushed is the server's to report
+  (section 13.4).
 - It does not stop code that does not look at its cancellation, and does not count how much of it runs.
 - It does not limit how many requests are served together, or how many notes wait for something that never takes them.
 - A body that is pushed does not read the request's body: the request has been answered, so its reader has stopped.
 
-## 13. The corpus
+## 13. The adapter for Kestrel
+
+`Fuaran.Route.AspNetCore` is a second package. It hands serving (section 12) the requests that Kestrel, the web server of
+ASP.NET Core, receives, and writes the responses. **It decides nothing**: who is served and what is refused is sections 8 to
+12, and the limits of the server. What is said here of the server was seen on ASP.NET Core 10.0.16, over HTTP/1.1 and, where
+it is named, over HTTP/2 without TLS. HTTP/3 and TLS were not tried.
+
+### 13.1 The request
+
+- The **target** is the server's raw target: the text of the request line, or `:path` in HTTP/2. It is never made from the
+  path the framework gives a handler, which was decoded and shortened. So what stands in front of the adapter and rewrites
+  the path, the path base or the query changes nothing in what is matched.
+- Every **header line** is handed over, a repeated one as many times as it came, in the order it has within its name. Lines
+  of one name stand together. **The order between names is the server's**, and no rule of section 8 reads it. The
+  server writes a name it knows in its usual case, and takes spaces from the ends of a content. It gives a
+  `Content-Length` as the number it read, so `000` and `+0` are handed over as `0`.
+- A request with both `Transfer-Encoding` and `Content-Length` is handed over with the first, and with the second named
+  `X-Content-Length`. So a body is announced, and section 8.4 holds.
+- In HTTP/2 the authority is handed over as the `Host` line, and a cookie sent in parts as one line, joined by `; `.
+- A body follows that no header announces, as section 8 has it, where the server says that the request can have a body and
+  there is neither a `Content-Length` nor a `Transfer-Encoding` line. Over HTTP/1.1 that cannot be.
+
+### 13.2 What the server refuses itself
+
+These do not reach the adapter. The server answers them, nothing is noted of them (section 12.7), and what they are told is
+the server's:
+
+- a target that does not begin with `/`, with these exceptions, which come through and are refused as `notOriginForm`: the `*`
+  of `OPTIONS`; and over HTTP/1.1 the host of `CONNECT`, and `http://` or `https://` with the authority the `Host` line has;
+- a target with U+0000 in it, or with `%00` in its path, and one with `#` in it;
+- over HTTP/1.1, a request with no `Host` line or with two, or whose host is not written as a host. A request of HTTP/1.0
+  with no `Host` line does come through, and is refused by section 8.2;
+- a length of a body that is not one number, two lengths, and a `Transfer-Encoding` that is not `chunked`;
+- a method that is empty, and header lines or a request line past the limits of section 13.6.
+
+Every other hostile target of section 8.1 comes through as it was sent, and the head step refuses it. The tests name the
+requests of the corpus that the server answers, one by one, and fail where one more or one fewer is.
+
+### 13.3 The body
+
+**The server's own limit on a body is turned off** for each request that reaches the adapter, and the row's limit is the only
+one. A body is read when the handler reads it and not before.
+
+What is left of a body when a request has been answered is the server's. Over HTTP/1.1 Kestrel reads on for up to five
+seconds, so that the next request on the connection can be found, and drops what it reads. Where the body has not ended by
+then it ends the connection. The rest of a body is never read as a request.
+
+Where the server cannot read a body, because its framing is broken or it comes too slowly, the read fails in the handler,
+and the request is refused with `servingFailed` unless the handler takes the failure. **A client can cause that at will.** Where
+the framing is broken, the read fails up to five seconds later than the server found it: a body that broke off because the
+client has gone fails in the same way, and only then is it known which it was. The row's time goes on meanwhile.
+
+A client that has gone, or that has ended its half of the connection, cancels its request. Nothing is written, and the
+application is told of no failure.
+
+### 13.4 The response
+
+- Bytes are written once, with their length. Where the body is pushed, the status and the headers are written first, and
+  each piece is **flushed before its push answers**. So a client that does not read holds the function that pushes. How
+  long it may do so is the server's: its least rate of reading, 240 bytes a second where nothing sets another.
+- Header lines are written as they were given. `Content-Length`, `Transfer-Encoding` and `Connection` are the server's to
+  say, and such a line of a handler is **dropped**.
+- A response to `HEAD`, or with the status 204, 205 or 304, has no body, and a function that pushes is not run. A response
+  to `HEAD` says the length of the bytes its handler gave, if there are any.
+- A header line that the server refuses, as one with a character outside ASCII, makes the response a 500 with none of the
+  handler's lines. The application is told as of a failure. The note (section 12.7) had been made, and says *answered*.
+- Where a function that pushes **raises**, the connection is ended, or in HTTP/2 the stream, without the end of the body, so
+  that the client does not take what came for the whole. The application is told as of a failure.
+
+### 13.5 The register of pushed responses
+
+A pushed response is registered before anything of it is written, and taken off when it has ended. **A host names the key** it
+is registered under, from the request's head and the principal that identify answered, or names none. The key is no part of
+the decision: the request has been admitted. Closing a key closes every stream under it.
+
+- **A closed stream** is ended as one whose function raised: its client is told that the body did not end. A push that waits
+  is ended, and it and every later one answers that the client has gone. The function that pushes is told at its next push
+  and not before.
+- **A key can be closed between identify and the registration.** The register is given how many closes there had been just
+  before identify was asked, and can **refuse** the stream. Then nothing of the response is written, not even a status, and
+  the connection is ended.
+- The register in memory keeps the last keys that were closed, as many as it was told to. It refuses a stream whose key was
+  closed since its caller was identified, and also one with a key where it no longer knows. It holds the streams of
+  one process.
+- Where naming the key or registering the stream raises, the request is answered as a failure.
+
+### 13.6 The start
+
+An application is given a **posture**, *production* or *development*, and there is no default. It does not start, and is told
+every one of these that holds:
+
+1. the server is not Kestrel, since no other is known to hand over the target as it was received;
+2. .NET or ASP.NET Core is older than 10.0.16;
+3. the posture is production, and the framework's `ForwardedHeadersOptions` name no address or network beside the entries they
+   have when nobody sets them, which are those of the local machine;
+4. a limit below is not above zero;
+5. the server takes fewer header lines than a class of row allows (rule 12 of section 8), or fewer bytes of them than one line
+   of the most characters can have. That is counted as three bytes for each character, and 32 for the line.
+
+| Limit | Default |
+|---|---|
+| header lines of a request | 100 |
+| bytes of all header lines together | 32768 |
+| bytes of the request line | 8192 |
+| time a connection stays open with no request | 130 seconds |
+| time the header lines may take to come | 30 seconds |
+
+They are set on the server for every connection, over what the application set. The bytes are counted over all lines, so
+several lines that the head rules allow one by one can still be refused by the server.
+
+In development rule 3 is left out, and a warning says so.
+
+### 13.7 Where it stands
+
+The adapter is **the end of the pipeline**. What is added after it does not run, endpoints of the framework included, and a
+request that no row answers is given the refusal of section 10.
+
+What stands in front runs first, and may answer a request itself, so that no row of the table is asked. It can compress a
+response, add header lines, and set the address and the scheme from forwarded headers. It can also change the method and the
+header lines, and then those are what is decided. It cannot change the target.
+
+### 13.8 What this does not do
+
+- It does not check that forwarded headers are used, only that the addresses to trust are set. It cannot see options that are
+  given to that middleware by another way.
+- It does not limit how many streams are open. A server that stops waits for them, as for any request.
+- It does not hand a stage the address of the client. A host reads it from the framework.
+
+## 14. The corpus
 
 Each file is a JSON object with `kind`, `description` and `vectors`.
 

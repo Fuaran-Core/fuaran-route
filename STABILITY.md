@@ -1,6 +1,7 @@
 # Stability
 
-The version record of `Fuaran.Route`, newest first. The package ships at the `<Version>` in `Directory.Build.props`.
+The version record of `Fuaran.Route` and `Fuaran.Route.AspNetCore`, newest first. Both ship at the one `<Version>` in
+`Directory.Build.props`, so a change to either moves both.
 
 ## How a change moves the version
 
@@ -19,6 +20,9 @@ of a replay record.
 - **A change to a digest, to when a replay record ends, or to what an act on one is answered is breaking.** A store
   holds records an earlier version made: under another form of digest, a retry of a call would be refused as another
   call.
+- **A change to what the adapter hands over, to what stops an application from starting, to a default of a server limit, or to
+  when a stream is closed or refused is breaking.** So is a higher floor for the runtime. What Kestrel refuses itself is
+  Kestrel's, and can change with its version.
 - **A new function or module** is additive.
 - **A fix** that brings the code to what the specification already says moves the patch version.
 
@@ -57,4 +61,13 @@ A draft: neither tagged nor published. The first version.
 - The specification and the corpus.
 - The model and its theorems, with `proofs.json` stating what is proved, tested and assumed.
 
-It depends on `FSharp.Core` alone.
+`Fuaran.Route` depends on `FSharp.Core` alone.
+
+`Fuaran.Route.AspNetCore`, which depends on `Fuaran.Route`, `FSharp.Core` and the ASP.NET Core shared framework:
+
+- `Adapter.mount`, over `AdapterOptions`, a `ServeHost` and a `ServedSurface`.
+- The start: `Posture`, `ServerLimits` with `ServerLimits.standard`, and `Start.faults` over the `Surroundings`, which
+  `Surroundings.ofApplication` reads. It answers every `StartFault`, which `StartRefusedException` holds. `Start.floor` is the
+  oldest release it runs on.
+- The register of pushed responses: the port `StreamRegister`, which is given an `OpeningStream` and answers a
+  `StreamRegistration`, and `StreamMemory`, a register for one process.

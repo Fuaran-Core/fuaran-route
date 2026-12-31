@@ -145,6 +145,48 @@ is not told what was raised.
 
 The binding of an inbound row has a function that verifies the exact bytes of the body before the handler sees them.
 
+## On Kestrel
+
+A second package, `Fuaran.Route.AspNetCore`, puts a served table on Kestrel.
+
+```fsharp
+open Fuaran.Route.AspNetCore
+
+let builder = WebApplication.CreateBuilder()
+
+// The proxies that may say who a request is from. In production there is no start without them.
+builder.Services.Configure<ForwardedHeadersOptions>(fun (options: ForwardedHeadersOptions) ->
+    options.ForwardedHeaders <- ForwardedHeaders.XForwardedFor ||| ForwardedHeaders.XForwardedProto
+    options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse "10.1.0.0/16"))
+|> ignore
+
+let app = builder.Build()
+let streams = StreamMemory 10000                                 // how many closed keys it remembers
+
+app.UseForwardedHeaders() |> ignore
+app.UseResponseCompression() |> ignore                           // what stands in front runs first
+
+app
+|> Adapter.mount
+    { Posture = Posture.Production
+      Limits = ServerLimits.standard
+      Streams = streams.Register
+      StreamKey = fun _ user -> user |> Option.map _.Session }   // what a pushed response is closed by
+    host
+    served
+
+app.Run()
+```
+
+The table decides on the target as the server received it, before anything was decoded. The mount is the end of the
+pipeline: a request that no row answers is given the library's refusal, and nothing added after it runs.
+
+An application that must not start raises `StartRefusedException` with every reason: another server than Kestrel, a runtime
+older than 10.0.16, no trusted proxy in production, or a limit of the server below what the head rules allow.
+
+`streams.Register.Close session` ends every pushed response of a session. A stream whose session was closed while its request
+was on its way is not opened.
+
 ## A call sent again
 
 A client that lost a reply sends its call again, with the key it gave the call the first time. The application keeps a
@@ -192,6 +234,9 @@ request gets an answer. What the application's own functions answer is assumed t
 Of serving it is proved that the reader of a body hands on no more than the limit, and refuses exactly the bodies that
 are longer. That a handler runs only on a verdict to serve, and that each request has one answer, is tested.
 
+That the adapter hands over what the server received is tested over real sockets, with the corpus. Some hostile requests are
+refused by the server before the library sees them, and the tests name each.
+
 Of the replay record it is proved that, between two runs of one key, the first attempt abandoned or what it left has
 ended; that another call under the key is refused; that an attempt that was overtaken changes nothing; and that a
 reply given again is the one its run completed with. That a store's begin is atomic is assumed.
@@ -200,9 +245,9 @@ reply given again is the one its run completed with. That a store's begin is ato
 
 ## This version
 
-Which row answers a request, whether it may be served, the serving of it, and whether a call sent again runs. There is no
-adapter to a web server here yet, and no replay store that outlives a process: an application builds the
-`ServerRequest` from its server's request, gives the target as it was received, and writes the `Response`.
+Which row answers a request, whether it may be served, the serving of it on Kestrel, and whether a call sent again runs.
+There is no replay store that outlives a process here yet. On another server an application builds the `ServerRequest`
+itself, gives the target as it was received, and writes the `Response`.
 
 - [`spec/SPECIFICATION.md`](spec/SPECIFICATION.md): the rules, for a host in any language; `corpus/` holds its vectors.
 - [`DECISIONS.md`](DECISIONS.md): why the rules are these.
