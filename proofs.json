@@ -839,7 +839,7 @@
           "a lemma no row names is refused",
           "a level outside the closed set is refused",
           "a case the family does not hold is refused",
-            "a case the adapter's family does not hold is refused",
+          "a case the adapter's family does not hold is refused",
           "a family this tree does not hold is refused",
           "a model off the roster is refused",
           "an assumption with no class is refused",

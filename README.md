@@ -160,6 +160,8 @@ builder.Services.Configure<ForwardedHeadersOptions>(fun (options: ForwardedHeade
     options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse "10.1.0.0/16"))
 |> ignore
 
+builder.Services.AddResponseCompression() |> ignore
+
 let app = builder.Build()
 let streams = StreamMemory 10000                                 // how many closed keys it remembers
 

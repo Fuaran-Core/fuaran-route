@@ -746,7 +746,8 @@ the decision: the request has been admitted. Closing a key closes every stream u
   and not before.
 - **A key can be closed between identify and the registration.** The register is given how many closes there had been just
   before identify was asked, and can **refuse** the stream. Then nothing of the response is written, not even a status, and
-  the connection is ended.
+  the connection is ended. **The function that pushes is run all the same**, and its first push answers that the client has
+  gone. It may hold something its handler opened, and it is what releases that.
 - The register in memory keeps the last keys that were closed, as many as it was told to. It refuses a stream whose key was
   closed since its caller was identified, and also one with a key where it no longer knows. It holds the streams of
   one process.
