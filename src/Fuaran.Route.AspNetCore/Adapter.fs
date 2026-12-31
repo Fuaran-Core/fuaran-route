@@ -49,8 +49,9 @@ module Adapter =
             }
         )
 
-    /// Register a pushed response, run it, and take it off the register. It raises where it was not registered, and
-    /// nothing of it has then been written.
+    /// Register a pushed response, run it, and take it off the register. A refused one is closed before it is begun, so
+    /// nothing of it is written and its function is not run. It raises where registering raised, and nothing has then been
+    /// written either.
     let private push
         (options: AdapterOptions<'principal>)
         (fails: exn -> unit)
@@ -221,6 +222,6 @@ module Adapter =
 
         if options.Posture.IsDevelopment then
             services.GetRequiredService<ILoggerFactory>().CreateLogger("Fuaran.Route.AspNetCore").LogWarning
-                "The posture is development: any peer is trusted. Which proxies are trusted to say who a request is from was not checked."
+                "The posture is development: which peers may say who a request is from was not checked, and it may be any of them."
 
         app.Run(RequestDelegate(serve options host served))

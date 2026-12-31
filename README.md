@@ -154,7 +154,7 @@ open Fuaran.Route.AspNetCore
 
 let builder = WebApplication.CreateBuilder()
 
-// The proxies that may say who a request is from. In production there is no start without them.
+// The proxies that may say who a request is from. Behind a proxy there is no start without them.
 builder.Services.Configure<ForwardedHeadersOptions>(fun (options: ForwardedHeadersOptions) ->
     options.ForwardedHeaders <- ForwardedHeaders.XForwardedFor ||| ForwardedHeaders.XForwardedProto
     options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse "10.1.0.0/16"))
@@ -170,7 +170,7 @@ app.UseResponseCompression() |> ignore                           // what stands 
 
 app
 |> Adapter.mount
-    { Posture = Posture.Production
+    { Posture = Posture.Production Front.Proxy
       Limits = ServerLimits.standard
       Streams = streams.Register
       StreamKey = fun _ user -> user |> Option.map _.Session }   // what a pushed response is closed by
@@ -183,11 +183,17 @@ app.Run()
 The table decides on the target as the server received it, before anything was decoded. The mount is the end of the
 pipeline: a request that no row answers is given the library's refusal, and nothing added after it runs.
 
+An application whose clients connect to it directly says `Posture.Production Front.NoProxy`, and names no range. It then does
+not start if `ForwardedHeadersOptions` say to read any forwarded header, since a client could send one and say who it is.
+Options handed straight to `UseForwardedHeaders` are not seen by either check.
+
 An application that must not start raises `StartRefusedException` with every reason: another server than Kestrel, a runtime
-older than 10.0.16, no trusted proxy in production, or a limit of the server below what the head rules allow.
+older than 10.0.16, no trusted proxy where there is a proxy, forwarded headers where there is none, or a limit of the server
+below what the head rules allow.
 
 `streams.Register.Close session` ends every pushed response of a session. A stream whose session was closed while its request
-was on its way is not opened.
+was on its way is not opened. A function that pushes is run only once its response has been begun, so it opens what it needs
+itself: what a handler left open for it would stay open where it is not run.
 
 ## A call sent again
 

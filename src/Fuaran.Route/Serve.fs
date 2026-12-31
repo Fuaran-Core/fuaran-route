@@ -180,7 +180,7 @@ module Serve =
                 let endWith (how: End) = ended.TrySetResult how |> ignore
 
                 // Reading ends with every request, and what runs is ended only where it did not answer: a pushed body
-                // may still use what the handler opened.
+                // is run after the answer, and may hold the handler's cancellation.
                 let running = new CancellationTokenSource()
                 let reading = new CancellationTokenSource()
 

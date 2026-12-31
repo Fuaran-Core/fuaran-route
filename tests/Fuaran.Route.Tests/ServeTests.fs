@@ -1093,7 +1093,7 @@ let private responseTests =
             Expect.equal (List.ofSeq written) [ "a"; "b" ] "what was written"
             Expect.equal (List.ofSeq answers) [ true; false; false; false ] "what each push answered")
 
-        testCase "a pushed body uses what its handler opened, and reads no more of the request" (fun () ->
+        testCase "a pushed body may hold its handler's cancellation, and reads no more of the request" (fun () ->
             let mutable isCancelled = true
             let mutable read = None
 

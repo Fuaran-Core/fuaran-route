@@ -590,8 +590,11 @@ pieces.
 - A body that is pushed is run by the server, after it has written the status and the headers. The function is given
   one to send a piece with, which answers whether the client is still there. **After it has answered that the client
   has gone, nothing more is sent**, and it answers the same again.
+- **A function that pushes is run only once its response has been begun**: the status and the headers were sent, and the
+  client was still there. Where nothing is written, or the response has no body, it is not run. So it opens what it needs
+  itself, and a handler leaves nothing open for it to release.
 - `HEAD` is a method like the others here, and its handler answers as for any. Its response is written without its body,
-  and a body that is pushed is not run. That is the server's part.
+  and so a body that is pushed is not run. That is the server's part.
 
 A **refusal** is answered with the status of section 10 and no body. `methodNotAllowed` has an `Allow` line, which lists
 the methods told, separated by a comma and a space. No other refusal has a header line. So a 401 has no
@@ -725,7 +728,8 @@ application is told of no failure.
 
 - Bytes are written once, with their length. Where the body is pushed, the status and the headers are written first, and
   each piece is **flushed before its push answers**. So a client that does not read holds the function that pushes. How
-  long it may do so is the server's: its least rate of reading, 240 bytes a second where nothing sets another.
+  long it may do so is the server's: its least rate of reading, 240 bytes a second where nothing sets another. A piece of
+  no bytes writes nothing, and answers as any other whether the client is there.
 - Header lines are written as they were given. `Content-Length`, `Transfer-Encoding` and `Connection` are the server's to
   say, and such a line of a handler is **dropped**.
 - A response to `HEAD`, or with the status 204, 205 or 304, has no body, and a function that pushes is not run. A response
@@ -746,8 +750,8 @@ the decision: the request has been admitted. Closing a key closes every stream u
   and not before.
 - **A key can be closed between identify and the registration.** The register is given how many closes there had been just
   before identify was asked, and can **refuse** the stream. Then nothing of the response is written, not even a status, and
-  the connection is ended. **The function that pushes is run all the same**, and its first push answers that the client has
-  gone. It may hold something its handler opened, and it is what releases that.
+  the connection is ended. The function that pushes is not run (section 12.3). It is not run either where the stream is
+  closed, or the client goes, after the registration and before the status and the headers were sent.
 - The register in memory keeps the last keys that were closed, as many as it was told to. It refuses a stream whose key was
   closed since its caller was identified, and also one with a key where it no longer knows. It holds the streams of
   one process.
@@ -755,15 +759,19 @@ the decision: the request has been admitted. Closing a key closes every stream u
 
 ### 13.6 The start
 
-An application is given a **posture**, *production* or *development*, and there is no default. It does not start, and is told
-every one of these that holds:
+An application is given a **posture**, and there is no default: *production behind a proxy*, *production with no proxy*, where
+its clients connect to it directly, or *development*. It does not start, and is told every one of these that holds:
 
 1. the server is not Kestrel, since no other is known to hand over the target as it was received;
 2. .NET or ASP.NET Core is older than 10.0.16;
-3. the posture is production, and the framework's `ForwardedHeadersOptions` name no address or network beside the entries they
-   have when nobody sets them, which are those of the local machine;
-4. a limit below is not above zero;
-5. the server takes fewer header lines than a class of row allows (rule 12 of section 8), or fewer bytes of them than one line
+3. the posture is production behind a proxy, and the framework's `ForwardedHeadersOptions` name no address or network beside
+   the entries they have when nobody sets them, which are those of the local machine;
+4. the posture is production with no proxy, and those options name any header to read (`ForwardedHeaders` is not `None`),
+   since a client could then say who it is. Which proxies they trust is not looked at. The framework's own switch,
+   `ForwardedHeaders_Enabled` in the configuration, which the variable `ASPNETCORE_FORWARDEDHEADERS_ENABLED` sets, is seen
+   here: it names two headers and trusts every peer;
+5. a limit below is not above zero;
+6. the server takes fewer header lines than a class of row allows (rule 12 of section 8), or fewer bytes of them than one line
    of the most characters can have. That is counted as three bytes for each character, and 32 for the line.
 
 | Limit | Default |
@@ -777,7 +785,8 @@ every one of these that holds:
 They are set on the server for every connection, over what the application set. The bytes are counted over all lines, so
 several lines that the head rules allow one by one can still be refused by the server.
 
-In development rule 3 is left out, and a warning says so.
+In development rules 3 and 4 are left out. A warning at start says that which peers may say who a request is from was not
+checked, and that it may be any of them.
 
 ### 13.7 Where it stands
 
@@ -790,8 +799,11 @@ header lines, and then those are what is decided. It cannot change the target.
 
 ### 13.8 What this does not do
 
-- It does not check that forwarded headers are used, only that the addresses to trust are set. It cannot see options that are
-  given to that middleware by another way.
+- It does not check that forwarded headers are used behind a proxy, only that the addresses to trust are set.
+- Rules 3 and 4 of section 13.6 read the `ForwardedHeadersOptions` in the application's services, once, when the table is
+  mounted. They do not see options handed straight to `UseForwardedHeaders`, options changed later, other code in front that
+  sets the address or the scheme, or a stage that reads a forwarded header itself. Nor can they tell that a proxy stands in
+  front of an application that says there is none.
 - It does not limit how many streams are open. A server that stops waits for them, as for any request.
 - It does not hand a stage the address of the client. A host reads it from the framework.
 

@@ -352,6 +352,10 @@ library has no refusal for it, and one made here would be a decision.
   refused stream is opened again by its client. One that outlives its session is not noticed.
 - *A closed stream is cut off, not ended.* A proper end would tell the client that it has the whole body. It is also the only
   way to end a flush that waits for a client that does not read.
+- *The function that pushes is run only once its response has been begun.* Changed on 2026-12-31, before any release: until
+  then the function of a refused stream was run, so that it could release what its handler had opened. It could not be relied
+  on for that, since it was not run for `HEAD`, for a status with no body, or for a client that had already gone. There is
+  now one rule for every case, and what the function needs, it opens and releases itself.
 - *The function that pushes learns of it at its next push.* The library gives it no other sign, and a function that pushes
   nothing for an hour holds its response open for that hour.
 
@@ -371,10 +375,16 @@ characters of one, so what can be held is that one line of the largest size fits
 
 - *The posture has no default.* A default of production stops every first try; a default of development goes unnoticed where
   it matters.
+- *Production says whether a proxy is in front.* Changed on 2026-12-31, before any release: until then production always
+  needed a trusted proxy, and an application with none had to name a range it does not use, or run as development. A check
+  that is met by a made-up answer checks nothing. The two are opposite: behind a proxy, somebody must be named who may say
+  who a request is from; with none, nobody may say it. So the second does not start where the framework is told to read
+  any forwarded header, whomever it trusts, since the framework's own switch for them trusts every peer.
 - *The trusted proxies are read where the framework's middleware reads them.* A second setting could say one thing while the
   middleware did another. The framework's own entries for the local machine do not count, since nobody chose them; and two
-  empty lists trust every peer. An application with no proxy in front has no such range to name, and this version has no
-  answer for it but the development posture.
+  empty lists trust every peer. Options handed straight to the middleware are not in the services, and are not seen.
+- *The warning of the development posture says what was not checked, and not what is trusted.* Whom the framework trusts
+  depends on what else is set, and in most applications it is not every peer.
 - *The floor is 10.0.16*, for the runtime and for the framework apart, since they can be installed apart. Published security
   advisories of the platform name releases of .NET 10 before it.
 - *Another server is refused*, a test server among them. The raw target is a promise of Kestrel's, and one that hands over a

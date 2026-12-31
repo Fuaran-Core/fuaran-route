@@ -66,7 +66,7 @@ A draft: neither tagged nor published. The first version.
 `Fuaran.Route.AspNetCore`, which depends on `Fuaran.Route`, `FSharp.Core` and the ASP.NET Core shared framework:
 
 - `Adapter.mount`, over `AdapterOptions`, a `ServeHost` and a `ServedSurface`.
-- The start: `Posture`, `ServerLimits` with `ServerLimits.standard`, and `Start.faults` over the `Surroundings`, which
+- The start: `Posture`, whose production has a `Front`; `ServerLimits` with `ServerLimits.standard`, and `Start.faults` over the `Surroundings`, which
   `Surroundings.ofApplication` reads. It answers every `StartFault`, which `StartRefusedException` holds. `Start.floor` is the
   oldest release it runs on.
 - The register of pushed responses: the port `StreamRegister`, which is given an `OpeningStream` and answers a

@@ -19,7 +19,9 @@ open Fuaran.Route.AspNetCore
 open Fuaran.Route.Tests
 open Fuaran.Route.AspNetCore.Tests.Hosting
 open Fuaran.Route.AspNetCore.Tests.Wire
+open Microsoft.AspNetCore.Builder
 open Microsoft.AspNetCore.Hosting
+open Microsoft.AspNetCore.Http
 open Microsoft.AspNetCore.Server.Kestrel.Core
 
 let private pushed (push: (ReadOnlyMemory<byte> -> Async<bool>) -> Async<unit>) : Response = {
@@ -78,6 +80,55 @@ let private register (memory: StreamMemory) (stream: OpeningStream) : (unit -> u
     match Served.within (memory.Register.Register stream) with
     | StreamRegistration.Registered takeOff -> Some takeOff
     | StreamRegistration.Refused -> None
+
+/// As `mounted`, with something in front that says when a request's client is known to be gone, and when the adapter is
+/// done with a request.
+let private watched
+    (ended: BlockingCollection<unit>)
+    (isGone: SemaphoreSlim)
+    (options: AdapterOptions<string>)
+    (host: ServeHost<string, string, string>)
+    (served: ServedSurface<string, string, string>)
+    : Application =
+    startWith HttpProtocols.Http1 ignore (fun app ->
+        app.Use(fun (context: HttpContext) (rest: RequestDelegate) ->
+            task {
+                use _ = context.RequestAborted.Register(fun () -> isGone.Release() |> ignore)
+                do! rest.Invoke context
+                ended.Add(())
+            }
+            :> Task)
+        |> ignore
+
+        Adapter.mount options host served app)
+
+/// A client of HTTP/2 without TLS, which calls `connects` for each connection it makes.
+let private http2Client (connects: unit -> unit) =
+    new HttpClient(
+        new SocketsHttpHandler(
+            ConnectCallback =
+                fun context token ->
+                    connects ()
+                    let socket = new Socket(SocketType.Stream, ProtocolType.Tcp)
+
+                    task {
+                        do! socket.ConnectAsync(context.DnsEndPoint, token)
+                        return new NetworkStream(socket, true) :> Stream
+                    }
+                    |> ValueTask<Stream>
+        )
+    )
+
+/// Ask over HTTP/2 as the user `ann`, and answer once the head of the response has come.
+let private askOverHttp2 (client: HttpClient) (port: int) (target: string) : HttpResponseMessage =
+    use message =
+        new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{port}{target}")
+
+    message.Version <- HttpVersion.Version20
+    message.VersionPolicy <- HttpVersionPolicy.RequestVersionExact
+    message.Headers.Host <- "app.example"
+    message.Headers.Add("X-User", "ann")
+    client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult()
 
 let tests =
     testList "Adapter.Streams" [
@@ -233,8 +284,10 @@ let tests =
             Expect.equal (came.Body, came.IsWhole) ("still here", true) "the stream of another key goes on"
             Expect.equal memory.Count 0 "a stream that ended is off the register, by itself or not")
 
-        testCase "a stream whose key was closed while its request was served is not opened" (fun () ->
+        testCase "a stream whose key was closed while its request was served is not opened and not run" (fun () ->
             let memory = StreamMemory 16
+            use ended = new BlockingCollection<unit>()
+            use isGone = new SemaphoreSlim(0)
             use pushes = new BlockingCollection<bool>()
 
             let answer =
@@ -253,13 +306,17 @@ let tests =
                     answering "/again" answer
                 ]
 
-            use running = mounted (optionsWith memory.Register) (hostOf (Handed())) table
+            use running =
+                watched ended isGone (optionsWith memory.Register) (hostOf (Handed())) table
 
+            /// What came, once the adapter is done with the request: a function it runs has then run.
             let ask (user: string) (target: string) =
-                exchange running.Port (request "GET" target [ "X-User", user ])
+                let came = exchange running.Port (request "GET" target [ "X-User", user ])
+                next "end" ended
+                came
 
             Expect.isNone (ask "ann" "/late") "nothing is written, not even a status, and the connection is ended"
-            Expect.isFalse (next "push" pushes) "the function that pushes is told at its first piece"
+            Expect.equal pushes.Count 0 "the function that pushes did not run"
             Expect.equal memory.Count 0 "it is not on the register"
             Expect.equal (ask "bob" "/late" |> Option.map _.Body) (Some "secret") "another key is not closed by it"
             Expect.isTrue (next "push" pushes) "and its push is written"
@@ -268,6 +325,52 @@ let tests =
                 (ask "ann" "/again" |> Option.map _.Body)
                 (Some "secret")
                 "a caller identified later is let in")
+
+        testCase "a function that pushes is not run where its stream ends before the response is begun" (fun () ->
+            let handed = Handed()
+            use ended = new BlockingCollection<unit>()
+            use isAsked = new SemaphoreSlim(0)
+            use isGone = new SemaphoreSlim(0)
+            let mutable isRun = false
+            let mutable takenOff = 0
+            let table = tableOf [ answering "/a" (pushed (fun _ -> async { isRun <- true })) ]
+
+            /// Ask for a stream whose register does `opening` before it answers that the stream is registered, while the
+            /// client does `client`.
+            let ask (why: string) (opening: OpeningStream -> Async<unit>) (client: Connection -> unit) =
+                let options =
+                    optionsWith {
+                        (StreamMemory 16).Register with
+                            Register =
+                                fun stream -> async {
+                                    do! opening stream
+                                    return StreamRegistration.Registered(fun () -> takenOff <- takenOff + 1)
+                                }
+                    }
+
+                use running = watched ended isGone options (hostOf handed) table
+                use connection = new Connection(running.Port)
+                connection.Send(get "/a")
+                client connection
+                next "end" ended
+                Expect.isFalse isRun $"{why}: the function did not run"
+
+            ask
+                "the client has gone"
+                (fun _ -> async {
+                    isAsked.Release() |> ignore
+                    do! isGone.WaitAsync() |> Async.AwaitTask
+                })
+                (fun connection ->
+                    waitFor "the register is asked" isAsked
+                    connection.Socket.LingerState <- LingerOption(true, 0)
+                    connection.Socket.Close())
+
+            ask "the stream is closed" (fun stream -> async { stream.Close() }) (fun connection ->
+                Expect.isNone (connection.Read()) "nothing is written")
+
+            Expect.equal takenOff 2 "each stream is off the register"
+            Expect.equal handed.Failures.Count 0 "and neither is a failure")
 
         testCase "a stream is registered under the key of the caller that was identified, or under none" (fun () ->
             let opened = new BlockingCollection<OpeningStream>()
@@ -361,16 +464,55 @@ let tests =
             Expect.equal (connection.Read() |> Option.map _.Body) (Some "one") "the stream"
             Expect.equal (connection.Read() |> Option.map _.Body) (Some "two") "the next request on its connection")
 
+        testCase
+            "over HTTP/2 each piece is with the client before the next is pushed, and an empty one ends nothing"
+            (fun () ->
+                use isRead = new SemaphoreSlim(0)
+                let pushes = ResizeArray()
+
+                let response =
+                    pushed (fun send -> async {
+                        for piece in [ "one"; ""; "two" ] do
+                            do! isRead.WaitAsync() |> Async.AwaitTask
+                            let! isThere = send (Served.bytesOf piece)
+                            pushes.Add isThere
+                    })
+
+                use running =
+                    startWith
+                        HttpProtocols.Http2
+                        ignore
+                        (Adapter.mount (options ()) (hostOf (Handed())) (tableOf [ answering "/a" response ]))
+
+                use client = http2Client ignore
+                // The status and the headers come before any piece is pushed.
+                use came = askOverHttp2 client running.Port "/a"
+                use body = new StreamReader(came.Content.ReadAsStream())
+                let text = Array.zeroCreate<char> 3
+
+                for piece in [ "one"; "two" ] do
+                    // The empty piece is let go with the one after it.
+                    isRead.Release(if piece = "one" then 1 else 2) |> ignore
+                    Expect.equal (body.ReadBlock(text, 0, 3)) 3 "a piece came"
+                    Expect.equal (String text) piece "the piece, alone"
+
+                Expect.equal (body.ReadToEnd()) "" "and the end"
+                Expect.sequenceEqual pushes [ true; true; true ] "the client is there for each")
+
         testCase "over HTTP/2 a stream that is closed ends, and its connection stays" (fun () ->
             let memory = StreamMemory 16
-            use first = new SemaphoreSlim(0)
-            use ended = new BlockingCollection<int>()
+            use pushes = new BlockingCollection<bool>()
+
+            // The client reads nothing, so the second push waits until the stream is closed.
+            let waiting =
+                pushed (fun send -> async {
+                    for piece in [ Served.bytesOf "piece"; large ] do
+                        let! isThere = send piece
+                        pushes.Add isThere
+                })
 
             let table =
-                tableOf [
-                    answering "/large" (pushing large forEver first ended)
-                    answering "/after" (Served.answerOf 200 "after")
-                ]
+                tableOf [ answering "/large" waiting; answering "/after" (Served.answerOf 200 "after") ]
 
             use running =
                 startWith
@@ -380,36 +522,14 @@ let tests =
 
             let mutable connections = 0
 
-            use handler =
-                new SocketsHttpHandler(
-                    ConnectCallback =
-                        fun context token ->
-                            Interlocked.Increment &connections |> ignore
-                            let socket = new Socket(SocketType.Stream, ProtocolType.Tcp)
+            use client = http2Client (fun () -> Interlocked.Increment &connections |> ignore)
 
-                            task {
-                                do! socket.ConnectAsync(context.DnsEndPoint, token)
-                                return new NetworkStream(socket, true) :> Stream
-                            }
-                            |> ValueTask<Stream>
-                )
-
-            use client = new HttpClient(handler)
-
-            let ask (target: string) =
-                use message =
-                    new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{running.Port}{target}")
-
-                message.Version <- HttpVersion.Version20
-                message.VersionPolicy <- HttpVersionPolicy.RequestVersionExact
-                message.Headers.Host <- "app.example"
-                message.Headers.Add("X-User", "ann")
-                client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult()
+            let ask = askOverHttp2 client running.Port
 
             use came = ask "/large"
-            waitFor "a piece is pushed" first
+            Expect.isTrue (next "push" pushes) "a piece is pushed"
             close memory "ann"
-            next "end" ended |> ignore
+            Expect.isFalse (next "push" pushes) "the push that waits is ended"
 
             Expect.throws
                 (fun () -> came.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult() |> ignore)

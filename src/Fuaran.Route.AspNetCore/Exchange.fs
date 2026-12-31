@@ -204,7 +204,8 @@ module internal Outgoing =
     }
 
     /// Write the status and the headers, and then what the function pushes, each piece flushed before its push answers.
-    /// Where a push answers false, the connection has been ended.
+    /// Where a push answers false, the connection has been ended. Where the status and the headers cannot be sent, because
+    /// the stream was closed or the client is gone, the function is not run.
     let pushed
         (context: HttpContext)
         (stream: PushedStream)
@@ -217,7 +218,14 @@ module internal Outgoing =
                 return false
             else
                 try
-                    let! flushed = writer.WriteAsync(piece).AsTask() |> Async.AwaitTask
+                    // Over HTTP/2 the server answers a write of no bytes as if the client had gone.
+                    let flushing =
+                        if piece.IsEmpty then
+                            writer.FlushAsync()
+                        else
+                            writer.WriteAsync piece
+
+                    let! flushed = flushing.AsTask() |> Async.AwaitTask
 
                     if flushed.IsCompleted || flushed.IsCanceled then
                         stream.Close()
@@ -229,6 +237,8 @@ module internal Outgoing =
         }
 
         task {
-            let! _ = send ReadOnlyMemory.Empty |> Async.StartAsTask
-            do! push send |> Async.StartAsTask
+            let! isBegun = send ReadOnlyMemory.Empty |> Async.StartAsTask
+
+            if isBegun then
+                do! push send |> Async.StartAsTask
         }

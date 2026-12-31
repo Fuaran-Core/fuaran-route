@@ -12,6 +12,10 @@ type ResponseBody =
     | Whole of ReadOnlyMemory<byte>
     /// Pushed piece by piece by this function, which is given the function that sends one. Sending is awaited, and
     /// answers whether the client is still there. Once it has answered that the client is gone, it sends nothing more.
+    ///
+    /// **It is run only once its response has been begun**, and so not for `HEAD` or a status with no body, nor where the
+    /// client has gone or the response is not to be written. What it needs, it opens itself: a handler that leaves
+    /// something open for it to release leaves it open for good where it is not run.
     | Pushed of ((ReadOnlyMemory<byte> -> Async<bool>) -> Async<unit>)
 
 /// A response, as a server is to write it.

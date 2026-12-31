@@ -8,15 +8,26 @@ open System.Reflection
 open Fuaran.Route
 open Microsoft.AspNetCore.Builder
 open Microsoft.AspNetCore.Hosting.Server
+open Microsoft.AspNetCore.HttpOverrides
 open Microsoft.AspNetCore.Server.Kestrel.Core
 open Microsoft.Extensions.DependencyInjection
 open Microsoft.Extensions.Options
 
+/// What stands between a production application and its clients.
+[<RequireQualifiedAccess>]
+type Front =
+    /// A proxy, which says who a request is from. The application does not start unless the framework's
+    /// `ForwardedHeadersOptions` name a trusted one.
+    | Proxy
+    /// Nothing: a client connects to the application itself. The application does not start if the framework's
+    /// `ForwardedHeadersOptions` name a header to read, since a client could then say who it is.
+    | NoProxy
+
 /// What the application runs as. It has no default.
 [<RequireQualifiedAccess>]
 type Posture =
-    /// The application does not start unless the framework's `ForwardedHeadersOptions` name a trusted proxy.
-    | Production
+    /// It serves its clients, and says what is in front of it.
+    | Production of Front
     /// The trusted proxies are not looked at, and a warning says so at start.
     | Development
 
@@ -55,8 +66,10 @@ type StartFault =
     | NotKestrel of server: string
     /// The runtime or the framework is older than the oldest release the adapter runs on.
     | BelowFloor of part: string * running: Version * floor: Version
-    /// The posture is production, and no trusted proxy is named.
+    /// The posture is production behind a proxy, and no trusted proxy is named.
     | NoTrustedProxy
+    /// The posture is production with no proxy in front, and the framework is told to read these forwarded headers.
+    | ForwardedHeadersRead of headers: ForwardedHeaders
     /// The limit is zero or less.
     | LimitNotPositive of limit: string
     /// The server takes fewer header lines than a class of row allows.
@@ -72,7 +85,9 @@ type StartFault =
         | BelowFloor(part, running, floor) ->
             $"{part} is {running}, and the oldest release the adapter runs on is {floor}. Install that release or a later one."
         | NoTrustedProxy ->
-            "The posture is production, and no trusted proxy is named. Add the addresses of the proxies in front to `KnownIPNetworks` or `KnownProxies` with `services.Configure<ForwardedHeadersOptions>`. The framework's own entries for the local machine do not count, and with both lists empty the framework trusts every peer."
+            "The posture is production behind a proxy, and no trusted proxy is named. Add the addresses of the proxies in front to `KnownIPNetworks` or `KnownProxies` with `services.Configure<ForwardedHeadersOptions>`. The framework's own entries for the local machine do not count, and with both lists empty the framework trusts every peer. An application with no proxy in front says so with `Front.NoProxy`."
+        | ForwardedHeadersRead headers ->
+            $"The posture is production with no proxy in front, and `ForwardedHeadersOptions` say to read forwarded headers ({headers}). With no proxy to send them, a client could, and say who it is. Leave `ForwardedHeaders` of those options at `None`, and do not set `ForwardedHeaders_Enabled`, which the variable `ASPNETCORE_FORWARDEDHEADERS_ENABLED` does. An application behind a proxy says so with `Front.Proxy`."
         | LimitNotPositive limit -> $"`{limit}` of the server limits is zero or less."
         | TooFewHeaderLines(limit, needed) ->
             $"`HeaderLines` of the server limits is {limit}, and the head rules allow {needed} header lines. Raise the one or lower the other."
@@ -180,8 +195,14 @@ module Start =
                 if running < floor then
                     StartFault.BelowFloor(part, running, floor)
 
-            if posture.IsProduction && not (namesProxy surroundings.ForwardedHeaders) then
-                StartFault.NoTrustedProxy
+            let forwarded = surroundings.ForwardedHeaders
+
+            match posture with
+            | Posture.Production Front.Proxy when not (namesProxy forwarded) -> StartFault.NoTrustedProxy
+            | Posture.Production Front.NoProxy when forwarded.ForwardedHeaders <> ForwardedHeaders.None ->
+                StartFault.ForwardedHeadersRead forwarded.ForwardedHeaders
+            | Posture.Production _
+            | Posture.Development -> ()
 
             yield! limitFaults limits rules.Headers
         ]

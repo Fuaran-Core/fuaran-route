@@ -18,6 +18,7 @@ open Fuaran.Route.AspNetCore.Tests.Wire
 open Microsoft.AspNetCore.Builder
 open Microsoft.AspNetCore.Hosting
 open Microsoft.AspNetCore.Hosting.Server
+open Microsoft.AspNetCore.HttpOverrides
 open Microsoft.AspNetCore.Server.Kestrel.Core
 open Microsoft.Extensions.DependencyInjection
 open Microsoft.Extensions.Logging
@@ -40,7 +41,20 @@ let private configureProxies (configure: ForwardedHeadersOptions -> unit) (build
     builder.Services.Configure<ForwardedHeadersOptions> configure |> ignore
 
 let private behindProxy =
-    configureProxies (fun proxies -> proxies.KnownIPNetworks.Add(IPNetwork.Parse "10.1.0.0/16"))
+    configureProxies (fun proxies -> proxies.KnownIPNetworks.Add(System.Net.IPNetwork.Parse "10.1.0.0/16"))
+
+let private clear (proxies: ForwardedHeadersOptions) =
+    proxies.KnownIPNetworks.Clear()
+    proxies.KnownProxies.Clear()
+
+/// The framework's own switch, as the variable `ASPNETCORE_FORWARDEDHEADERS_ENABLED` sets it.
+let private switched (setting: string) (builder: WebApplicationBuilder) =
+    builder.Configuration["ForwardedHeaders_Enabled"] <- setting
+
+/// Configure with one and then with the other.
+let private both first second (builder: WebApplicationBuilder) : unit =
+    first builder
+    second builder
 
 /// Build an application and mount the table on it, and answer the faults it was refused for.
 let private faultsOf
@@ -56,9 +70,9 @@ let private faultsOf
     with :? StartRefusedException as refused ->
         refused.Faults
 
-let private production = {
+let private production (front: Front) = {
     options () with
-        Posture = Posture.Production
+        Posture = Posture.Production front
 }
 
 let private withLimits (limits: ServerLimits) = { options () with Limits = limits }
@@ -79,48 +93,114 @@ let private surroundings (versions: (string * Version) list) : Surroundings =
 
 let tests =
     testList "Adapter.Start" [
-        testCase "an application in production does not start until a trusted proxy is named" (fun () ->
-            let clear (proxies: ForwardedHeadersOptions) =
-                proxies.KnownIPNetworks.Clear()
-                proxies.KnownProxies.Clear()
-
+        testCase "behind a proxy an application in production does not start until a trusted one is named" (fun () ->
             for named, configure in
                 [
                     "nothing is set", ignore
                     "no entry is left, so that every peer is trusted", configureProxies clear
+                    "the framework's own switch leaves no entry", switched "true"
                     "the framework's own entry is set again",
                     configureProxies (fun proxies ->
                         clear proxies
                         proxies.KnownProxies.Add IPAddress.IPv6Loopback)
                 ] do
-                Expect.equal (faultsOf configure production rules) [ StartFault.NoTrustedProxy ] named
+                Expect.equal (faultsOf configure (production Front.Proxy) rules) [ StartFault.NoTrustedProxy ] named
 
             for named, configure in
                 [
                     "a range of addresses", behindProxy
                     "one address",
                     configureProxies (fun proxies -> proxies.KnownProxies.Add(IPAddress.Parse "10.1.2.3"))
+                    "a range beside the framework's switch", both (switched "true") behindProxy
                 ] do
-                Expect.isEmpty (faultsOf configure production rules) named)
+                Expect.isEmpty (faultsOf configure (production Front.Proxy) rules) named)
+
+        testCase "with no proxy an application in production does not start where a forwarded header is read" (fun () ->
+            let reading headers =
+                configureProxies (fun proxies -> proxies.ForwardedHeaders <- headers)
+
+            for named, configure in
+                [
+                    "nothing is set", ignore
+                    "a range that is not used", behindProxy
+                    "the framework's switch, off", switched "false"
+                ] do
+                Expect.isEmpty (faultsOf configure (production Front.NoProxy) rules) named
+
+            for headers in
+                [
+                    ForwardedHeaders.XForwardedFor
+                    ForwardedHeaders.XForwardedHost
+                    ForwardedHeaders.XForwardedProto
+                    ForwardedHeaders.XForwardedPrefix
+                    ForwardedHeaders.All
+                ] do
+                for named, configure in
+                    [
+                        "by itself", reading headers
+                        // A proxy that is trusted does not make it right: the application says that there is none.
+                        "with a trusted proxy", both (reading headers) behindProxy
+                    ] do
+                    let faults = faultsOf configure (production Front.NoProxy) rules
+                    Expect.equal faults [ StartFault.ForwardedHeadersRead headers ] $"{headers} {named}"
+                    let told = string faults.Head
+
+                    for part in [ $"({headers})"; "Leave `ForwardedHeaders`"; "`Front.Proxy`" ] do
+                        Expect.stringContains told part "it says what is set and what to set")
+
+        testCase "with no proxy an application in production does not start under the framework's own switch" (fun () ->
+            let app, _ = build HttpProtocols.Http1 (switched "true") ignore
+            let options = (Surroundings.ofApplication app).ForwardedHeaders
+
+            Expect.equal
+                (options.KnownIPNetworks.Count, options.KnownProxies.Count)
+                (0, 0)
+                "the switch clears the trusted proxies, so any peer is believed"
+
+            Expect.equal
+                (faultsOf (switched "true") (production Front.NoProxy) rules)
+                [
+                    StartFault.ForwardedHeadersRead(
+                        ForwardedHeaders.XForwardedFor ||| ForwardedHeaders.XForwardedProto
+                    )
+                ]
+                "the headers the switch has read")
 
         testCase "in development the trusted proxies are not looked at, and a warning says so" (fun () ->
-            let _, logged =
-                build HttpProtocols.Http1 ignore (Adapter.mount (options ()) (hostOf (Handed())) table)
+            let warnings configure posture =
+                let _, logged =
+                    build
+                        HttpProtocols.Http1
+                        configure
+                        (Adapter.mount { options () with Posture = posture } (hostOf (Handed())) table)
 
-            let warnings =
-                logged |> Seq.filter (fun line -> line.Level = LogLevel.Warning) |> List.ofSeq
+                [
+                    for line in logged do
+                        if line.Level = LogLevel.Warning then
+                            line.Text
+                ]
 
-            Expect.hasLength warnings 1 "one warning"
-            Expect.stringContains warnings.Head.Text "The posture is development" "that says which posture it is"
+            // What is trusted differs in each, so the warning says only what holds in all of them.
+            for named, configure in
+                [
+                    "nothing is set, and no header is read", ignore
+                    "a range is trusted", behindProxy
+                    "no entry is left", configureProxies clear
+                    "the framework's switch, and every peer is trusted", switched "true"
+                ] do
+                Expect.equal
+                    (warnings configure Posture.Development)
+                    [
+                        "The posture is development: which peers may say who a request is from was not checked, and it may be any of them."
+                    ]
+                    named
 
-            let _, logged =
-                build HttpProtocols.Http1 behindProxy (Adapter.mount production (hostOf (Handed())) table)
-
-            Expect.isFalse (logged |> Seq.exists (fun line -> line.Level = LogLevel.Warning)) "production has none")
+            Expect.isEmpty (warnings behindProxy (Posture.Production Front.Proxy)) "production has none"
+            Expect.isEmpty (warnings ignore (Posture.Production Front.NoProxy)) "with a proxy or without")
 
         testCase "a runtime or a framework below the floor is refused, whichever it is" (fun () ->
             let faultsWith versions =
-                Start.faults (surroundings versions) Posture.Production ServerLimits.standard rules
+                Start.faults (surroundings versions) (Posture.Production Front.Proxy) ServerLimits.standard rules
 
             for running in [ "10.0.15"; "10.0.0"; "9.0.99"; "0.0" ] do
                 for part in [ ".NET"; "ASP.NET Core" ] do
@@ -196,7 +276,13 @@ let tests =
                 build
                     HttpProtocols.Http1
                     configure
-                    (Adapter.mount { production with Limits = limits } (hostOf (Handed())) table)
+                    (Adapter.mount
+                        {
+                            production Front.Proxy with
+                                Limits = limits
+                        }
+                        (hostOf (Handed()))
+                        table)
 
             let refused =
                 try

@@ -21,7 +21,7 @@ type OpeningStream = {
 type StreamRegistration =
     /// It is registered. The function takes it off again, and is called once, when the stream has ended.
     | Registered of takeOff: (unit -> unit)
-    /// Its key is closed. Nothing of the response is then written.
+    /// Its key is closed. Nothing of the response is then written, and the function that pushes is not run.
     | Refused
 
 /// Where the open pushed responses of a host are kept, so that each can be closed by its key, as those of a session are
