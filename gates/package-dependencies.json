@@ -6,6 +6,11 @@
       "id": "Fuaran.Route",
       "dependencies": ["FSharp.Core"],
       "frameworkReferences": []
+    },
+    {
+      "id": "Fuaran.Route.AspNetCore",
+      "dependencies": ["FSharp.Core", "Fuaran.Route"],
+      "frameworkReferences": ["Microsoft.AspNetCore.App"]
     }
   ]
 }

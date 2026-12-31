@@ -719,9 +719,117 @@
       }
     },
     {
+      "id": "route-adapter-faithful",
+      "level": "tested",
+      "statement": "The Kestrel adapter hands the decision the request that was sent. Over a socket each request of the corpus's head step gets the corpus's answer, with the target as it was sent, or is named in the tests as one the server answers itself. The method, the target and every header line of a request that is served are the ones sent, with the lines of one name in order. What stands in front and rewrites the path changes nothing.",
+      "boundary": "Seen on the version of the server the tests run on, over HTTP/1.1; of the corpus only the hostile targets are sent over HTTP/2 too. Of the 62 hostile targets the server refuses 13 itself over HTTP/1.1 and 14 over HTTP/2, so the library's own refusal of those is not seen here. The order between lines of different names is the server's, and it takes spaces from the ends of a content and writes a length as a number. HTTP/3 and TLS are not tried.",
+      "evidence": {
+        "family": "Adapter.Request",
+        "cases": [
+          "every hostile target of the corpus is refused as the corpus says, or is named as one the server refuses",
+          "over HTTP/2 every hostile target is refused as the corpus says, or by the server and named",
+          "every other request of the corpus is answered as it says, or is named",
+          "what the handler is given is the request that was sent",
+          "lines of one name keep their order, and a repeated line is given more than once",
+          "a request with no host or with two is refused by the server, and in HTTP/1.0 by the head step",
+          "a target of another form that comes past the server is refused by the head step",
+          "a path that something in front rewrites is not the path that is decided",
+          "a request that announces its body twice is still one that announces it",
+          "over HTTP/2 the authority is the host, a cookie in parts is one line, and other lines stay apart",
+          "over HTTP/2 a body that no header announces is told of, and is counted"
+        ],
+        "host": "tests/Fuaran.Route.AspNetCore.Tests/RequestTests.fs"
+      }
+    },
+    {
+      "id": "route-adapter-body",
+      "level": "tested",
+      "statement": "Over a socket the servings of the corpus are answered as it says, but for three that HTTP/1.1 cannot say, which are named. A body past its row's limit is refused while it is read, whatever its framing, and the server's own limit refuses none that a row takes. What is left of a body is never read as a request. A client that goes away is answered nothing and is no failure.",
+      "boundary": "How long the server reads what is left of a body, and when it gives up a slow one, is the server's. A body whose framing is broken is told as a failure and not as a refusal.",
+      "evidence": {
+        "family": "Adapter.Request",
+        "cases": [
+          "every serving of the corpus is answered over a socket as the corpus says, or is named",
+          "a body past the row's limit is refused while it is read, with a length and without one",
+          "the server's own body limit refuses nothing that a row takes",
+          "what is left of a body is never read as a request",
+          "a connection whose refused body never ends is ended by the server",
+          "a read that waits when the row's time is over is given up, and the connection stays",
+          "a body that the server cannot read fails in the handler, and the request is a failure",
+          "a client that goes away is answered nothing, and is no failure"
+        ],
+        "host": "tests/Fuaran.Route.AspNetCore.Tests/RequestTests.fs"
+      }
+    },
+    {
+      "id": "route-adapter-response",
+      "level": "tested",
+      "statement": "The adapter writes the response it is answered: a whole body with its length, every header line but those that frame the message, and no body for `HEAD`, 204, 205 or 304. A header line the server refuses makes the response a failure. Nothing added after the mount runs.",
+      "boundary": "Read from the socket over HTTP/1.1.",
+      "evidence": {
+        "family": "Adapter.Response",
+        "cases": [
+          "a whole response is written with its length, and its header lines as they were given",
+          "a pushed response is written in pieces, with no length",
+          "how a response is framed is not the handler's to say",
+          "a response to HEAD has no body, and one that is pushed is not run",
+          "a status that has no body is written without the one its handler gave",
+          "a header line the server refuses makes the request a failure, and what stood in front stays",
+          "nothing after the mount runs, and a request no row answers is given the library's refusal"
+        ],
+        "host": "tests/Fuaran.Route.AspNetCore.Tests/ResponseTests.fs"
+      }
+    },
+    {
+      "id": "route-adapter-streams",
+      "level": "tested",
+      "statement": "A pushed piece is flushed before its push answers, so a client that does not read holds the function that pushes. A push answers false once the client has gone or the stream was closed by its key. A stream that raises or is closed is cut off and not ended. A stream whose key was closed while its request was served is not opened, and none is left on the register after its end.",
+      "boundary": "A flush hands bytes to the operating system: that a client has read them is not told. The function that pushes learns that its stream was closed at its next push. The register in memory is of one process.",
+      "evidence": {
+        "family": "Adapter.Streams",
+        "cases": [
+          "each piece is with the client before the next is pushed",
+          "a push waits for a client that does not read",
+          "a client that leaves is told of by a push that answers false",
+          "a pushed body that raises is cut off, and the application is told",
+          "a stream is closed by its key, a push that waits is ended, and other streams stay",
+          "a stream whose key was closed while its request was served is not opened",
+          "a stream is registered under the key of the caller that was identified, or under none",
+          "a register or a key that fails makes the request a failure, and nothing is pushed",
+          "a stream that is closed after its end closes no other request",
+          "over HTTP/2 a stream that is closed ends, and its connection stays",
+          "a memory that no longer knows which keys were closed refuses a stream with a key",
+          "a memory keeps its count and its keys while many threads use it"
+        ],
+        "host": "tests/Fuaran.Route.AspNetCore.Tests/StreamTests.fs"
+      }
+    },
+    {
+      "id": "route-adapter-start",
+      "level": "tested",
+      "statement": "An application does not start on another server than Kestrel, on a runtime or a framework below the floor, in production with no trusted proxy named, or with a server limit that is not positive or is below what the head rules allow; every fault is told at once. The limits given hold on the server. The core package depends on no web server.",
+      "boundary": "The checks read what the application was given when the table was mounted. That a range names the right proxies, and that forwarded headers are used, is the application's.",
+      "evidence": {
+        "family": "Adapter.Start",
+        "cases": [
+          "an application in production does not start until a trusted proxy is named",
+          "in development the trusted proxies are not looked at, and a warning says so",
+          "a runtime or a framework below the floor is refused, whichever it is",
+          "the versions that are looked at are those that run",
+          "a server that is not Kestrel is refused",
+          "limits below what the head rules allow are refused",
+          "every fault is told at once, each with what to set",
+          "the limits hold on the server, over what the application set",
+          "a connection that sends no request, or half of one, is ended",
+          "the core package takes no web server on"
+        ],
+        "host": "tests/Fuaran.Route.AspNetCore.Tests/StartTests.fs"
+      }
+    },
+    {
       "id": "ladder-holds-to-the-tree",
       "level": "tested",
-      "statement": "This file is checked against the repository: every proved row names declarations of a model on the roster, every lemma of a checked model is named by a proved row, every tested row's cases exist, every assumed row states its assumption, class and closure, and every named file exists. A mutation for each rule is refused.",
+      "statement": "This file is checked against the repository: every proved row names declarations of a model on the roster, every lemma of a checked model is named by a proved row, every tested row's cases exist, those of the adapter's tests as they are written in its source, every assumed row states its assumption, class and closure, and every named file exists. A mutation for each rule is refused.",
       "boundary": "The structure is checked, not the prose: whether a statement says what its theorem says is for a reader.",
       "evidence": {
         "family": "Proofs.Ladder",
@@ -731,6 +839,7 @@
           "a lemma no row names is refused",
           "a level outside the closed set is refused",
           "a case the family does not hold is refused",
+            "a case the adapter's family does not hold is refused",
           "a family this tree does not hold is refused",
           "a model off the roster is refused",
           "an assumption with no class is refused",
@@ -760,6 +869,39 @@
       "closes": "permanent",
       "evidence": {
         "assumption": "a server hands over the body it received, whole or with a failure, and writes the response it is given"
+      }
+    },
+    {
+      "id": "kestrel-parses-requests",
+      "level": "assumed",
+      "statement": "Kestrel divides the bytes of a connection into requests as HTTP says: where one ends and the next begins, which bytes are the target, which are a header line and which are the body.",
+      "boundary": "The adapter's tests hold the target and the header lines of the corpus to what was sent. They do not try the framing of messages beyond a body that is refused and one that is broken.",
+      "class": "host-premise",
+      "closes": "permanent",
+      "evidence": {
+        "assumption": "the server's parser is right about every request, and not only about those that were tried"
+      }
+    },
+    {
+      "id": "kestrel-keeps-its-limits",
+      "level": "assumed",
+      "statement": "Kestrel holds each connection to the limits it is given and to those it has of its own: the header lines, the request line, the times, the least rates of reading and writing, and the time it reads what is left of a body.",
+      "boundary": "The limits the adapter sets were each tried once over HTTP/1.1. How many connections and streams are open together is not limited by the adapter.",
+      "class": "host-premise",
+      "closes": "permanent",
+      "evidence": {
+        "assumption": "the server ends what goes past a limit"
+      }
+    },
+    {
+      "id": "transport-is-secured-in-front",
+      "level": "assumed",
+      "statement": "The connection from the client is encrypted, and its host is who it says, by TLS that the server or a proxy in front ends. The proxies an application trusts write the forwarded headers themselves, and drop those a client sent.",
+      "boundary": "The adapter looks at no certificate, and is not told whether a request came over TLS. It holds a production start to at least one trusted proxy, and not to the right one.",
+      "class": "host-premise",
+      "closes": "permanent",
+      "evidence": {
+        "assumption": "TLS and the proxies in front are set up rightly"
       }
     },
     {

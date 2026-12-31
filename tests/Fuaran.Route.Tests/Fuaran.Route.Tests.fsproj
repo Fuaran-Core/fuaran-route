@@ -20,6 +20,7 @@
     <Compile Include="ServeTests.fs" />
     <Compile Include="ReplayDifferential.fs" />
     <Compile Include="ReplayTests.fs" />
+    <Compile Include="CaseNames.fs" />
     <Compile Include="Ladder.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>

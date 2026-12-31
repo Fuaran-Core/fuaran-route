@@ -52,6 +52,8 @@ let private mutations: (string * (string -> string)) list = [
     "a level outside the closed set", _.Replace("\"level\": \"policy\"", "\"level\": \"guessed\"")
     "a case the family does not hold",
     _.Replace("a library that folds every path fails the comparison", "a case nobody wrote")
+    "a case the adapter's family does not hold",
+    _.Replace("a push waits for a client that does not read", "a case nobody wrote")
     "a family this tree does not hold", _.Replace("\"family\": \"Proofs.Oracle\"", "\"family\": \"Proofs.Missing\"")
     "a model off the roster", _.Replace("\"model\": \"proofs/RouteTheorems.fst\"", "\"model\": \"proofs/check.ps1\"")
     "an assumption with no class", _.Replace("\"class\": \"premise\"", "\"class\": \"hope\"")
@@ -79,7 +81,7 @@ let private casesOf (family: string) : string list option =
     | "Proofs.Replay" -> namesOf ReplayDifferential.tests
     | "Replay" -> namesOf ReplayTests.tests
     | "Proofs.Ladder" -> Some caseNames
-    | _ -> None
+    | _ -> CaseNames.ofAdapterFamily Corpus.repoRoot family
 
 let private lemmasOf (modelText: string) : string list = [
     for m in Regex.Matches(modelText, @"(?ms)^let (?:rec )?(\w+)\b[^=]*?:\s*Lemma\b") -> m.Groups.[1].Value

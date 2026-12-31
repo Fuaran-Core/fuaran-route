@@ -8,8 +8,10 @@
   "builds": [
     "Fuaran.Route.slnx",
     "src/Fuaran.Route/Fuaran.Route.fsproj",
+    "src/Fuaran.Route.AspNetCore/Fuaran.Route.AspNetCore.fsproj",
     "proofs/oracle/Custard.fsproj",
-    "tests/Fuaran.Route.Tests/Fuaran.Route.Tests.fsproj"
+    "tests/Fuaran.Route.Tests/Fuaran.Route.Tests.fsproj",
+    "tests/Fuaran.Route.AspNetCore.Tests/Fuaran.Route.AspNetCore.Tests.fsproj"
   ],
   "notBuilt": []
 }
