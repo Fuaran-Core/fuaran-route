@@ -348,7 +348,7 @@ let tests =
                 (transport.Send(HttpRequest.post url [] body) |> Served.within).StatusCode,
                 (next "record" handed.Records).Outcome
 
-            Expect.equal (statusOf "/a" "abc") (200, ServeOutcome.Answered) "Served.within the limit"
+            Expect.equal (statusOf "/a" "abc") (200, ServeOutcome.Answered) "within the limit"
 
             let isRefused reason outcome =
                 match outcome with
