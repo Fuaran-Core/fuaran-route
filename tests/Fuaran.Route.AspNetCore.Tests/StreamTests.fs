@@ -8,6 +8,7 @@ module Fuaran.Route.AspNetCore.Tests.StreamTests
 open System
 open System.Collections.Concurrent
 open System.IO
+open System.IO.Pipelines
 open System.Net
 open System.Net.Http
 open System.Net.Sockets
@@ -22,6 +23,7 @@ open Fuaran.Route.AspNetCore.Tests.Wire
 open Microsoft.AspNetCore.Builder
 open Microsoft.AspNetCore.Hosting
 open Microsoft.AspNetCore.Http
+open Microsoft.AspNetCore.Http.Features
 open Microsoft.AspNetCore.Server.Kestrel.Core
 
 let private pushed (push: (ReadOnlyMemory<byte> -> Async<bool>) -> Async<unit>) : Response = {
@@ -30,32 +32,96 @@ let private pushed (push: (ReadOnlyMemory<byte> -> Async<bool>) -> Async<unit>) 
     Body = ResponseBody.Pushed push
 }
 
-/// Push a piece again and again until a push answers false or this many have not, handing over how many answered true.
-let private pushing (piece: ReadOnlyMemory<byte>) (most: int) (first: SemaphoreSlim) (ended: BlockingCollection<int>) =
+/// Push a piece again and again until a push answers false.
+let private pushing (piece: ReadOnlyMemory<byte>) (first: SemaphoreSlim) (ended: BlockingCollection<unit>) =
     pushed (fun send ->
-        let rec next (count: int) = async {
-            if count = most then
-                ended.Add count
-            else
-                let! isThere = send piece
+        let rec next (isFirst: bool) = async {
+            let! isThere = send piece
 
-                if count = 0 then
-                    first.Release() |> ignore
+            if isFirst then
+                first.Release() |> ignore
 
-                if isThere then
-                    return! next (count + 1)
-                else
-                    ended.Add count
+            if isThere then return! next false else ended.Add(())
         }
 
-        next 0)
-
-let private forEver = Int32.MaxValue
+        next true)
 
 /// More than the buffers between a server and a client hold, when enough of them are sent.
 let private large = ReadOnlyMemory(Array.zeroCreate<byte> 1048576)
 
 let private waitFor (what: string) (signal: SemaphoreSlim) = Expect.isTrue (signal.Wait 120000) what
+
+/// The server's own writer, which notes the last write and the server's answer to it.
+[<Sealed>]
+type private NotingWriter(server: PipeWriter) =
+    inherit PipeWriter()
+
+    /// The last write. It is done once the server has flushed the bytes, or will not.
+    member val Last: Task = Task.CompletedTask with get, set
+
+    override this.WriteAsync(bytes, stop) =
+        let writing = server.WriteAsync(bytes, stop).AsTask()
+        this.Last <- writing
+        ValueTask<FlushResult> writing
+
+    override _.FlushAsync stop = server.FlushAsync stop
+    override _.GetMemory size = server.GetMemory size
+    override _.GetSpan size = server.GetSpan size
+    override _.Advance count = server.Advance count
+    override _.CancelPendingFlush() = server.CancelPendingFlush()
+    override _.Complete why = server.Complete why
+
+/// What a function that pushes can see of its request from outside the adapter.
+type private Seen = {
+    Writer: NotingWriter
+    /// Cancelled when the server says that the client has gone.
+    IsGone: CancellationToken
+}
+
+/// As `mounted`, with something in front that hands over what can be seen of each request.
+let private seeing (seen: BlockingCollection<Seen>) configure (served: ServedSurface<string, string, string>) =
+    startWith HttpProtocols.Http1 configure (fun app ->
+        app.Use(fun (context: HttpContext) (rest: RequestDelegate) ->
+            let server = context.Features.Get<IHttpResponseBodyFeature>()
+            let writer = NotingWriter server.Writer
+
+            context.Features.Set<IHttpResponseBodyFeature>
+                { new IHttpResponseBodyFeature with
+                    member _.Writer = writer
+                    member _.Stream = server.Stream
+                    member _.DisableBuffering() = server.DisableBuffering()
+                    member _.StartAsync stop = server.StartAsync stop
+                    member _.CompleteAsync() = server.CompleteAsync()
+
+                    member _.SendFileAsync(path, from, count, stop) =
+                        server.SendFileAsync(path, from, count, stop)
+                }
+
+            seen.Add {
+                Writer = writer
+                IsGone = context.RequestAborted
+            }
+
+            rest.Invoke context)
+        |> ignore
+
+        Adapter.mount (options ()) (hostOf (Handed())) served app)
+
+/// Push a large piece, and answer whether the client is there. It raises where the push answered before the server was done
+/// with the piece, and where the push began after the server had said that the client is gone and still answers that it is
+/// there. Neither turns on how long anything takes.
+let private pushSeen (seen: Seen) (send: ReadOnlyMemory<byte> -> Async<bool>) : Async<bool> = async {
+    let wasGone = seen.IsGone.IsCancellationRequested
+    let! isThere = send large
+
+    if not seen.Writer.Last.IsCompleted then
+        failwith "a push answered while the server still held its piece"
+
+    if wasGone && isThere then
+        failwith "a push answered that the client is there after the server had said that it is gone"
+
+    return isThere
+}
 
 /// A register that notes what is registered with it, beside what `memory` does.
 let private noting (memory: StreamMemory) (opened: BlockingCollection<OpeningStream>) : StreamRegister = {
@@ -156,38 +222,102 @@ let tests =
                 Expect.equal (connection.ReadChunk()) (Some piece) "the piece, alone")
 
         testCase "a push waits for a client that does not read" (fun () ->
-            use first = new SemaphoreSlim(0)
-            use ended = new BlockingCollection<int>()
+            use seen = new BlockingCollection<Seen>()
+            use ended = new BlockingCollection<Result<unit, string>>()
+            let pieces = 32
 
-            // The server gives up a client that takes less than this, and only while a write waits for it. So the pushing
-            // ends early where a push waits, and runs to its end where none does.
+            let response =
+                pushed (fun send -> async {
+                    let here = next "request" seen
+
+                    let! outcome =
+                        async {
+                            for _ in 1..pieces do
+                                let! isThere = pushSeen here send
+                                Expect.isTrue isThere "the client is there"
+                        }
+                        |> Async.Catch
+
+                    ended.Add(
+                        match outcome with
+                        | Choice1Of2() -> Ok()
+                        | Choice2Of2 why -> Error why.Message
+                    )
+                })
+
+            // No least rate of reading, so the server does not give the client up however slow the machine is.
             use running =
-                startWith
-                    HttpProtocols.Http1
+                seeing
+                    seen
+                    (fun builder ->
+                        builder.WebHost.ConfigureKestrel(fun server -> server.Limits.MinResponseDataRate <- null)
+                        |> ignore)
+                    (tableOf [ answering "/a" response ])
+
+            use connection = new Connection(running.Port)
+            connection.Send(get "/a")
+            Expect.equal (connection.ReadHead() |> Option.map fst) (Some 200) "the head"
+
+            let rec count (read: int) =
+                match connection.ReadChunk() with
+                | Some "" -> Some read
+                | Some text -> count (read + text.Length)
+                | None -> None
+
+            let read = count 0
+            Expect.equal (next "end" ended) (Ok()) "each push waited until the server was done with its piece"
+            Expect.equal read (Some(pieces * large.Length)) "the whole body came")
+
+        testCase "a client that the server gives up is told of by a push that answers false" (fun () ->
+            use seen = new BlockingCollection<Seen>()
+            use ended = new BlockingCollection<Result<bool, string>>()
+
+            // How many pushes answer true is not looked at: the server says that the client has gone some time after it let
+            // go of the push that waited, and a push between the two is answered as if the client were there.
+            let response =
+                pushed (fun send -> async {
+                    let here = next "request" seen
+
+                    let rec untilTold () = async {
+                        let! isThere = pushSeen here send
+                        if isThere then return! untilTold () else return! send large
+                    }
+
+                    let! outcome = Async.Catch(untilTold ())
+
+                    ended.Add(
+                        match outcome with
+                        | Choice1Of2 isThere -> Ok isThere
+                        | Choice2Of2 why -> Error why.Message
+                    )
+                })
+
+            // The server gives up a client that takes less than this, and only while a write waits for it. This one reads
+            // nothing, so the pushing ends only where a push was held for it.
+            use running =
+                seeing
+                    seen
                     (fun builder ->
                         builder.WebHost.ConfigureKestrel(fun server ->
                             server.Limits.MinResponseDataRate <- MinDataRate(1e9, TimeSpan.FromSeconds 2.))
                         |> ignore)
-                    (Adapter.mount
-                        (options ())
-                        (hostOf (Handed()))
-                        (tableOf [ answering "/a" (pushing large 512 first ended) ]))
+                    (tableOf [ answering "/a" response ])
 
             use connection = new Connection(running.Port)
             connection.Send(get "/a")
-            Expect.isLessThan (next "end" ended) 512 "a push waited, until the server gave the client up")
+            Expect.equal (next "end" ended) (Ok false) "the pushing was told, and the push after that one is told too")
 
         testCase "a client that leaves is told of by a push that answers false" (fun () ->
             let handed = Handed()
             let memory = StreamMemory 16
             use first = new SemaphoreSlim(0)
-            use ended = new BlockingCollection<int>()
+            use ended = new BlockingCollection<unit>()
 
             let running =
                 mounted
                     (optionsWith memory.Register)
                     (hostOf handed)
-                    (tableOf [ answering "/a" (pushing (Served.bytesOf "piece") forEver first ended) ])
+                    (tableOf [ answering "/a" (pushing (Served.bytesOf "piece") first ended) ])
 
             for leave in
                 [
@@ -200,7 +330,7 @@ let tests =
                 connection.Send(get "/a")
                 waitFor "a piece is pushed" first
                 leave connection
-                next "end" ended |> ignore
+                next "end" ended
 
                 Expect.equal
                     (next "record" handed.Records).Outcome
@@ -241,7 +371,7 @@ let tests =
         testCase "a stream is closed by its key, a push that waits is ended, and other streams stay" (fun () ->
             let memory = StreamMemory 16
             use first = new SemaphoreSlim(0)
-            use ended = new BlockingCollection<int>()
+            use ended = new BlockingCollection<unit>()
             use isTold = new SemaphoreSlim(0)
 
             let other =
@@ -253,10 +383,7 @@ let tests =
                 })
 
             let table =
-                tableOf [
-                    answering "/large" (pushing large forEver first ended)
-                    answering "/other" other
-                ]
+                tableOf [ answering "/large" (pushing large first ended); answering "/other" other ]
 
             use running = mounted (optionsWith memory.Register) (hostOf (Handed())) table
 
@@ -271,8 +398,8 @@ let tests =
             use bob = openAs "bob" "/other"
             Expect.equal memory.Count 3 "three are open"
             close memory "ann"
-            next "end" ended |> ignore
-            next "end" ended |> ignore
+            next "end" ended
+            next "end" ended
 
             for connection in [ ann1; ann2 ] do
                 Expect.isFalse

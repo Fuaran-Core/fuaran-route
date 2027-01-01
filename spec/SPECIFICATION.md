@@ -588,8 +588,8 @@ pieces.
   breaks a rule is not written: the request is refused with `servingFailed`. So text from a request that a handler puts
   in a header cannot begin another header.
 - A body that is pushed is run by the server, after it has written the status and the headers. The function is given
-  one to send a piece with, which answers whether the client is still there. **After it has answered that the client
-  has gone, nothing more is sent**, and it answers the same again.
+  one to send a piece with, which answers whether the client is still there, as far as the server has said. **After it has
+  answered that the client has gone, nothing more is sent**, and it answers the same again.
 - **A function that pushes is run only once its response has been begun**: the status and the headers were sent, and the
   client was still there. Where nothing is written, or the response has no body, it is not run. So it opens what it needs
   itself, and a handler leaves nothing open for it to release.
@@ -742,6 +742,11 @@ application is told of no failure.
   each piece is **flushed before its push answers**. So a client that does not read holds the function that pushes. How
   long it may do so is the server's: its least rate of reading, 240 bytes a second where nothing sets another. A piece of
   no bytes writes nothing, and answers as any other whether the client is there.
+- **A push that answers that the client is there says that the server took the piece**, and that it had not said that the
+  client is gone. It does not say that the client has the piece. The server finds a client gone some time after it went, and
+  says so a moment after it has let go of the push that waited, so some pushes can answer that the client is there when it is
+  not. What they gave is dropped. **An answer that the client has gone is final.** A function that must know that a piece came
+  has the client say so in another request.
 - Which lines are dropped, whether there is a body and which length is said are the rules of section 12.3. Every other header
   line is written as it was given, one with an empty content too.
 - **A length that was set before the table's response is not kept**, as by what stands in front. Where the rules say none, none
@@ -758,8 +763,9 @@ is registered under, from the request's head and the principal that identify ans
 the decision: the request has been admitted. Closing a key closes every stream under it.
 
 - **A closed stream** is ended as one whose function raised: its client is told that the body did not end. A push that waits
-  is ended, and it and every later one answers that the client has gone. The function that pushes is told at its next push
-  and not before.
+  is ended, and it and every later one answers that the client has gone. That holds from the close on, with no piece between
+  that is answered otherwise, since it is the adapter that closes and not the server that finds out (section 13.4). The
+  function that pushes is told at its next push and not before.
 - **A key can be closed between identify and the registration.** The register is given how many closes there had been just
   before identify was asked, and can **refuse** the stream. Then nothing of the response is written, not even a status, and
   the connection is ended. The function that pushes is not run (section 12.3). It is not run either where the stream is
@@ -906,6 +912,8 @@ what the client is answered from the response.
   removes dot segments and joins a path to its base address, and takes `//b` for a host.
 - It adds no `Date`, `Server` or `Transfer-Encoding` line.
 - It has no register of pushed responses, so none is closed by a key.
+- It tells a push that the client has left from the moment it left. Over a socket some pushes can be answered otherwise first
+  (section 13.4).
 - It has no least rate of reading. A reader that stops and does not leave holds the function that pushes for ever.
 - It answers as over HTTP/1.1. Over HTTP/2 the base library's client keeps the spaces at the ends of a content.
 

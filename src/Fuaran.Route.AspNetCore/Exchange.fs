@@ -189,8 +189,9 @@ module internal Outgoing =
             reraise ()
 
     /// Write the status and the headers, and then what the function pushes, each piece flushed before its push answers.
-    /// Where a push answers false, the connection has been ended. Where the status and the headers cannot be sent, because
-    /// the stream was closed or the client is gone, the function is not run.
+    /// Where a push answers false, the connection has been ended. Where the server gives a client up, it lets go of the
+    /// flush that waits and says that the client has gone a moment later, so a push between the two answers true. Where the
+    /// status and the headers cannot be sent, because the stream was closed or the client is gone, the function is not run.
     let pushed
         (context: HttpContext)
         (stream: PushedStream)

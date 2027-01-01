@@ -10,8 +10,10 @@ open System
 type ResponseBody =
     /// All of it. No bytes is no body.
     | Whole of ReadOnlyMemory<byte>
-    /// Pushed piece by piece by this function, which is given the function that sends one. Sending is awaited, and
-    /// answers whether the client is still there. Once it has answered that the client is gone, it sends nothing more.
+    /// Pushed piece by piece by this function, which is given the function that sends one. Sending is awaited. It
+    /// answers true where the server took the piece and had not said that the client is gone. That does not say that the
+    /// client has the piece, and some may be answered so after the client has gone. False is final: nothing more is sent,
+    /// and every later one is answered false.
     ///
     /// **It is run only once its response has been begun**, and so not for `HEAD` or a status with no body, nor where the
     /// client has gone or the response is not to be written. What it needs, it opens itself: a handler that leaves

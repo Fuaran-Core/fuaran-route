@@ -356,6 +356,10 @@ library has no refusal for it, and one made here would be a decision.
   then the function of a refused stream was run, so that it could release what its handler had opened. It could not be relied
   on for that, since it was not run for `HEAD`, for a status with no body, or for a client that had already gone. There is
   now one rule for every case, and what the function needs, it opens and releases itself.
+- *A push says what the server has said.* Kestrel lets go of a flush that waits before it says that the client has gone, and
+  what it answers to the flush is the same as where the client took the piece. What else it can be asked was looked at: the
+  end of the connection comes as late, and a second flush tells at once over HTTP/1.1 but not always over HTTP/2. To wait
+  after each push would be to guess how long, and would slow every one. So true promises little, and false is final.
 - *The function that pushes learns of it at its next push.* The library gives it no other sign, and a function that pushes
   nothing for an hour holds its response open for that hour.
 

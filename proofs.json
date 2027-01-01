@@ -800,13 +800,14 @@
     {
       "id": "route-adapter-streams",
       "level": "tested",
-      "statement": "A pushed piece is flushed before its push answers, so a client that does not read holds the function that pushes. A push answers false once the client has gone or the stream was closed by its key. A stream that raises or is closed is cut off and not ended. A stream whose key was closed while its request was served is not opened. The function that pushes is not run where its stream was refused, or ended before its response was begun. None is left on the register after its end.",
-      "boundary": "A flush hands bytes to the operating system: that a client has read them is not told. Over HTTP/2 it is seen that each piece comes, that an empty one ends nothing and that a stream can be closed; the rest is over HTTP/1.1. The function that pushes learns that its stream was closed at its next push. The register in memory is of one process.",
+      "statement": "A pushed piece is flushed before its push answers, so a client that does not read holds the function that pushes. A push that begins after the server has said that the client is gone, or after the stream was closed by its key, answers false, and so does one that waits when its stream is closed. A stream that raises or is closed is cut off and not ended. A stream whose key was closed while its request was served is not opened. The function that pushes is not run where its stream was refused, or ended before its response was begun. None is left on the register after its end.",
+      "boundary": "A flush hands bytes to the operating system: that a client has read them is not told. The server says that a client is gone some time after it went, and a push before that answers true, one that waited until the server gave the client up among them. Over HTTP/2 it is seen that each piece comes, that an empty one ends nothing and that a stream can be closed; the rest is over HTTP/1.1. The function that pushes learns that its stream was closed at its next push. The register in memory is of one process.",
       "evidence": {
         "family": "Adapter.Streams",
         "cases": [
           "each piece is with the client before the next is pushed",
           "a push waits for a client that does not read",
+          "a client that the server gives up is told of by a push that answers false",
           "a client that leaves is told of by a push that answers false",
           "a pushed body that raises is cut off, and the application is told",
           "a stream is closed by its key, a push that waits is ended, and other streams stay",
