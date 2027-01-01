@@ -205,7 +205,7 @@ let tests =
                     Expect.equal (came.Status, setCookies came) (500, []) "a failure, and the cookie stays"
                     Expect.equal (next "failure" site.Handed.Failures) why "the application is told"
                     isOpen "nothing is closed" opened
-                    ann
+                    ann, opened
 
                 let lookingUp () =
                     let asked = ref 0
@@ -239,10 +239,13 @@ let tests =
                         "/sign-out", lookingUp
                         "/sign-out", puttingOut
                     ] do
-                    failing target fail |> isOf site "ann"
+                    failing target fail |> fst |> isOf site "ann"
 
                 // The library removes the old session before it stores the new one.
-                failing "/sign-in/ben" puttingIn |> isNoMore site)
+                let ann, opened = failing "/sign-in/ben" puttingIn
+                isNoMore site ann
+                sweep site
+                isClosed "at the next sweep" opened)
 
         testCase "where a sign-in is not to be had, the request is a failure and nothing ends" (fun () ->
             let invalid (sessions: Sessions<string>) = [

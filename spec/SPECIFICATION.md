@@ -1045,9 +1045,8 @@ Where the function fails and the handler lets it, the request fails (section 12.
   session.
 - **A request that fails once somebody is signed in sets the new cookie all the same**, and so does one whose row's time is over
   by then. The store has the session, and the one before it has ended.
-- **Where the row's time is over, or the client gone, while somebody is being signed in**, the act runs to its end. The
-  session it made is then ended, since no browser has its cookie. The one before it has ended too, and the user signs in
-  again.
+- **Where the row's time is over while somebody is being signed in**, the act runs to its end. The session it made is then
+  ended, since no browser has its cookie. The one before it has ended too, and the user signs in again.
 - Where the store raises in a sign-out, the session has not ended. In a sign-in, the one that was presented has not ended
   either, except where it was removed and the new one could not be stored. Nobody is then signed in, and its streams close at
   the next sweep.

@@ -22,12 +22,6 @@ open Microsoft.AspNetCore.Server.Kestrel.Core
 let private untilNone (site: Site) =
     until "no stream is registered" (fun () -> site.Connections.Count = 0)
 
-/// Move the clock of the sweeps by the time between two, and wait until the sweep that began is done.
-let private sweep (site: Site) =
-    site.UntilSweepIsDue()
-    site.SweepClock.Advance sweepEvery
-    site.UntilSweepIsDue()
-
 let tests =
     testList "Sessions.Streams" [
         testCase "a sign-out closes every stream of its session, and no other's" (fun () ->

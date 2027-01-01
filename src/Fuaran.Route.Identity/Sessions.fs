@@ -45,8 +45,8 @@ type Sessions<'principal> = {
     /// no others are.
     Streams: StreamRegister<'principal>
     /// For a handler: sign somebody in on the browser whose request is being served, once the application is sure who it is.
-    /// The session the browser had ends. **The cookie of the new one goes into the response by itself**, and is in none that the
-    /// handler sees. A later stream of this request is the new session's.
+    /// The session the browser had ends. **The cookie of the new one goes into the response by itself**, so a handler adds no
+    /// line for it. A stream that this request opens after that is the new session's.
     ///
     /// It raises where the response has begun, and where the options have no `SignIn`. Nobody is then signed in.
     SignIn: Subject -> SessionMethod -> Async<unit>

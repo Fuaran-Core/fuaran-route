@@ -1015,7 +1015,7 @@
       "id": "route-identity-sign-in",
       "level": "tested",
       "statement": "A handler's sign-in begins a session and sets its cookie in one line, ends the session that was presented, a visitor's included, and closes that one's streams alone. A sign-out ends the session, closes its streams and clears the cookie, and clears it too where there is no session or one that is not good. A second call in one request acts on the session that the first left. A stream opened after a sign-in is the new session's, and after a sign-out nobody's. Where the store raises, the options cannot sign in or the subject is not valid, the request fails, the cookie stays and nothing is closed. A request that fails once somebody is signed in, or whose row's time is over by then, sets the new cookie. Where the time is over during the sign-in, the session it made is ended. Once the response has begun a sign-in raises and ends nothing, and a sign-out ends the session.",
-      "boundary": "A store in memory and one process. Over HTTP/2 one sign-in was tried. Where the store raises as it stores the new session, the one that was presented has been removed. A client that goes while it is signed in was not tried.",
+      "boundary": "A store in memory and one process. Over HTTP/2 one sign-in was tried. Where the store raises as it stores the new session, the one that was presented has been removed, and its streams close at the next sweep. A client that goes while it is signed in was not tried.",
       "evidence": {
         "family": "Sessions.SignIn",
         "cases": [

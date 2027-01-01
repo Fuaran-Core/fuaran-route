@@ -394,6 +394,12 @@ type Site(setup: Setup) =
     interface IDisposable with
         member this.Dispose() = this.Stop()
 
+/// Move the clock of the sweeps by the time between two, and wait until the sweep that began is done.
+let sweep (site: Site) : unit =
+    site.UntilSweepIsDue()
+    site.SweepClock.Advance sweepEvery
+    site.UntilSweepIsDue()
+
 /// The header line that presents a session.
 let cookie (session: string) : string * string = "Cookie", $"{cookieName}={session}"
 
