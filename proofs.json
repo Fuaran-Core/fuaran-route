@@ -989,7 +989,7 @@
     {
       "id": "route-identity-streams",
       "level": "tested",
-      "statement": "A sign-out, a revocation, a sign-in that replaces a session, and its expiry at a sweep each close the open streams of that session and no others, and a piece that is pushed afterwards reaches nobody. A session that ended after its caller was identified opens no stream. Where the look-up raises, the request fails and nothing stays registered. Streams of nobody, of a visitor and of a session that is not good are under no key. The package sweeps by itself, one sweep at a time, until the application stops; one that raises is told and the next one runs; and a session with an open stream is counted as used.",
+      "statement": "A sign-out, a revocation, a sign-in that replaces a session, and its expiry at a sweep each close the open streams of that session and no others, and a piece that is pushed afterwards reaches nobody. A session that ended after its caller was identified opens no stream. The stream is on the register before its session is looked up. Where the look-up raises, the request fails and nothing stays registered. Streams of nobody, of a visitor and of a session that is not good are under no key. The package sweeps by itself, one sweep at a time, until the application stops; one that raises is told and the next one runs; and a session with an open stream is counted as used.",
       "boundary": "One process, and a clock that the test moves. What another process ended was not tried. Over HTTP/2 a sign-out was tried.",
       "evidence": {
         "family": "Sessions.Streams",
@@ -998,6 +998,7 @@
           "over HTTP/2 a sign-out closes its session's stream, and the connection stays",
           "a revocation by its identifier, and the sign-in that replaces a session, close its streams",
           "a stream whose session ended after its caller was identified is not opened",
+          "a stream is on the register while its session is looked up",
           "a look-up that raises makes the request a failure, and leaves no stream registered",
           "a stream that has ended is off the register",
           "a stream of nobody, of a visitor's session or of a session that is not good is under no key",

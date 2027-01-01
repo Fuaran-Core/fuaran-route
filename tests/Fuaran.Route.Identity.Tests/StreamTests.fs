@@ -5,6 +5,7 @@
 module Fuaran.Route.Identity.Tests.StreamTests
 
 open System
+open System.Collections.Concurrent
 open System.Net
 open System.Net.Http
 open System.Threading
@@ -148,6 +149,17 @@ let tests =
                 Expect.isNone (connection.Read()) what
                 Expect.isFalse hasRun.Value "and its function is not run"
                 untilNone site)
+
+        testCase "a stream is on the register while its session is looked up" (fun () ->
+            use site = new Site(setup)
+            let ann = site.SignIn "ann"
+            let registered = ConcurrentQueue<int>()
+
+            // The first look-up is identify's, and the second the register's. Were the session to end between that one and a
+            // later registration, nothing would close the stream.
+            site.Store.Finding <- fun _ -> async { registered.Enqueue site.Connections.Count }
+            opens site [ cookie ann ] |> isOpen "the session is good"
+            Expect.equal (List.ofSeq registered) [ 0; 1 ] "at each look-up")
 
         testCase "a look-up that raises makes the request a failure, and leaves no stream registered" (fun () ->
             use site = new Site(setup)
