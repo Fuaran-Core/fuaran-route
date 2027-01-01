@@ -962,6 +962,8 @@ The response to a request whose session is not good clears the cookie, with the 
 with. That does not depend on the row or on the status: a public row that serves the request, a refusal, a failure and a
 pushed response all do it. **It changes no verdict.**
 
+- A request that the head step refuses, or whose row's time is over before the stage answers, leaves the cookie: nothing is known
+  of its session.
 - A response that has a `Set-Cookie` line of that name already, as one that signs in or out has, is left as it is.
 - A response that clears the cookie says `Cache-Control: no-store`, and nothing else a handler gave in that line. Kept by a
   cache that several people share, it would clear the cookie of each. A line that is meant for one cache alone is left.
