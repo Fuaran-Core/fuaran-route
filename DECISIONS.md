@@ -476,5 +476,5 @@ loopback need the same answer. Left out, it would be the one rule of the three t
 - *A 304 says a length to `HEAD` alone.* It may say one to a `GET` too, but the length would be that of what was not sent, and
   a handler that answers 304 seldom has that.
 
-**A line with an empty content is written.** HTTP allows one, and a handler that gives one means it. The framework's function that
-adds a line leaves it out where it is the first of its name, so the adapter sets the lines itself.
+**A line with an empty content is written.** HTTP allows one, and a handler that gives one means it. The framework's function
+that adds a line leaves it out where it is the first of its name, so the adapter sets the lines itself.
