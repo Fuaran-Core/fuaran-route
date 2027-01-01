@@ -7,7 +7,13 @@ module Fuaran.Route.Identity.Tests.Program
 open Expecto
 open Fuaran.Route.Tests
 
-let private families = [ IdentifyTests.tests; CookieTests.tests; StreamTests.tests; StartTests.tests ]
+let private families = [
+    IdentifyTests.tests
+    CookieTests.tests
+    StreamTests.tests
+    SignInTests.tests
+    StartTests.tests
+]
 
 /// One after another. A test here blocks a thread while it waits, and the server it asks needs one to answer.
 let private tests =

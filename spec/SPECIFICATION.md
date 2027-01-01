@@ -972,9 +972,10 @@ pushed response all do it. **It changes no verdict.**
 
 - A request that the head step refuses, or whose row's time is over before the stage answers, leaves the cookie: nothing is known
   of its session.
-- A response that has a `Set-Cookie` line of that name already, as one that signs in or out has, is left as it is.
-- A response that clears the cookie says `Cache-Control: no-store`, and nothing else a handler gave in that line. Kept by a
-  cache that several people share, it would clear the cookie of each. A line that is meant for one cache alone is left.
+- A response to which a handler gave a `Set-Cookie` line of that name is left as it is.
+- A response in which the package sets or clears the cookie says `Cache-Control: no-store`, and nothing else a handler gave in
+  that line. Kept by a cache that several people share, it would give each of them the cookie of one, or clear theirs. A line
+  that is meant for one cache alone is left.
 - A clearing names the cookie and not its content. Where a browser has been given a new session since it sent the request,
   the answer clears that one. **The old session can have been good when the request was sent**: a sign-in ends the session it
   replaces, a visitor's included, and the request is read after that. The new session is still in the store, and its user
@@ -992,7 +993,7 @@ a stream whose session ended between the two.
 These end every stream of a session, and no other session's:
 
 - a sign-out, a revocation by its identifier, and the sign-in that replaces it, at once, where this process does them;
-- its expiry, and its end in another process where that was not undone (section 16.6), at the next **sweep**.
+- its expiry, and its end in another process where that was not undone (section 16.7), at the next **sweep**.
 
 A stream under no session is ended by none of them. One that a visitor opened stays open as nobody's when the visitor signs in.
 
@@ -1018,9 +1019,43 @@ request. Served on, a sign-out would leave the streams of its session open.
 **There is no second table.** The identity library can hold rules of its own by path. They are not asked: who may reach a row
 is the row's requirement.
 
-### 16.6 What this does not do
+### 16.6 Signing in and out
 
-- It signs nobody in or out. A host's handlers do, and give the lines that the identity library sets on a response of its own.
+A handler signs somebody in, or signs out, by a function of the package. **The function acts on the session of the request that
+is being served**, as its `Cookie` lines present it or as an earlier call in the same request left it. It is given no session,
+so a handler cannot end another by mistake. Outside a request of the application it fails.
+
+**The handler is handed no cookie.** The package puts the line into the response as it starts, as it does where it clears one
+(section 16.2): one line, the last that holds. A handler cannot leave it out, and it is not in a reply that is kept to be sent
+again (section 11).
+
+| | The sessions | Their streams | The cookie |
+|---|---|---|---|
+| a sign-in | a new one begins, and the one that was presented ends, a visitor's too | those of the one that ended are closed | is the new session's |
+| a sign-out | the one that was presented ends, a visitor's too | its streams are closed | is cleared |
+| a sign-out with no session, or one that is not good | none ends | none is closed | is cleared |
+| a sign-in where the identity options cannot sign in, or of a subject that is not valid | none ends: the function fails | none is closed | is left |
+| either, where the store raises | see below: the function fails | none is closed then | is left |
+| a sign-in once the response has begun | none ends: the function fails | none is closed | cannot be sent |
+| a sign-out once the response has begun | the one that was presented ends | its streams are closed, this one among them | is cleared by the next response |
+
+Where the function fails and the handler lets it, the request fails (section 12.5).
+
+- **A response that is pushed after a sign-in is the new session's stream.** One that is pushed after a sign-out is under no
+  session.
+- **A request that fails once somebody is signed in sets the new cookie all the same**, and so does one whose row's time is over
+  by then. The store has the session, and the one before it has ended.
+- **Where the row's time is over, or the client gone, while somebody is being signed in**, the act runs to its end. The
+  session it made is then ended, since no browser has its cookie. The one before it has ended too, and the user signs in
+  again.
+- Where the store raises in a sign-out, the session has not ended. In a sign-in, the one that was presented has not ended
+  either, except where it was removed and the new one could not be stored. Nobody is then signed in, and its streams close at
+  the next sweep.
+- The requirement of a row that signs in or out, and its defence against a request from another site, are the table's.
+
+### 16.7 What this does not do
+
+- It does not find out who somebody is. A handler signs in a subject that the host is sure of.
 - It begins no visitor's session.
 - It compares the wait between two sweeps with no limit of the identity options, since those are in the unit of their own clock.
 - **It does not keep a session ended across processes.** At version 0.1.0 the identity library reads a session, decides, and

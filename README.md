@@ -216,16 +216,6 @@ let sessions =
           SweepEvery = TimeSpan.FromMinutes 1.                   // well below the idle limit
           Failed = fun error -> log.WriteError error             // what a sweep raised
           Time = TimeProvider.System }
-
-let app = builder.Build()
-
-app
-|> Adapter.mount
-    { Posture = Posture.Production Front.Proxy
-      Limits = ServerLimits.standard
-      Streams = sessions.Streams }
-    { host with Stages = { stages with Identify = sessions.Identify } }
-    (bind app)                                                   // the table with its handlers, two of which are below
 ```
 
 - A session that somebody signed in to is its principal's. A visitor's session and no session are anonymous. Any other is a
@@ -236,44 +226,49 @@ app
   `AddFuaranIdentitySessions` does not start. `UseFuaranIdentitySessions` is not called: the table says who may reach what,
   and the path rules of those options have no effect.
 
-Two handlers are the application's: one signs in whoever its sign-in page has verified, and one signs out. The identity
-library reads and sets a cookie on an `HttpContext`. A handler has none, and is given one made for the purpose:
+Two handlers sign somebody in and out. Each calls a function that acts on the session of the request it is serving, and
+names no session. The cookie is set or cleared in the response by the package, whatever the handler answers:
 
 ```fsharp
-/// Let the identity library act on the session of a request, and answer the lines that set or clear its cookie.
-let onSession (app: WebApplication) (act: HttpContext -> Task) (admission: Admission<_, _, _>) = async {
-    let context = DefaultHttpContext(RequestServices = app.Services)
+let goTo path =
+    { Status = 303; Headers = [ { Field = "Location"; Content = path } ]; Body = ResponseBody.Whole ReadOnlyMemory.Empty }
 
-    context.Request.Headers.Cookie <-
-        StringValues [|
-            for line in admission.Matched.Request.Headers do
-                if line.Field.Equals("Cookie", StringComparison.OrdinalIgnoreCase) then line.Content |]
-
-    do! act context |> Async.AwaitTask
-    return [ for line in context.Response.Headers.SetCookie -> { Field = "Set-Cookie"; Content = line } ]
-}
-
-let goTo path cookies =
-    { Status = 303; Headers = { Field = "Location"; Content = path } :: cookies; Body = ResponseBody.Whole ReadOnlyMemory.Empty }
-
-let signIn app : RowHandler<_, _, _> =
-    fun admission body -> async {
+let signIn: RowHandler<_, _, _> =
+    fun _ body -> async {
         match! verify body with                                  // a `Subject`, once the application is sure of it
-        | None -> return goTo "/sign-in" []
+        | None -> return goTo "/sign-in"
         | Some subject ->
-            let act context = SessionAdapter.signIn subject (SessionMethod.Custom "password") context :> Task
-            let! cookies = onSession app act admission
-            return goTo "/" cookies
+            do! sessions.SignIn subject (SessionMethod.Custom "password")
+            return goTo "/"
     }
 
-let signOut app : RowHandler<_, _, _> =
-    fun admission _ -> async {
-        let! cookies = onSession app SessionAdapter.signOut admission
-        return goTo "/" cookies
+let signOut: RowHandler<_, _, _> =
+    fun _ _ -> async {
+        do! sessions.SignOut()
+        return goTo "/"
     }
 ```
 
-- Each is a row that takes POST, so that the cross-site check is made. `IsCrossSite` is the application's.
+The table is bound with these handlers among its own, and mounted over the same `sessions`:
+
+```fsharp
+let app = builder.Build()
+
+app
+|> Adapter.mount
+    { Posture = Posture.Production Front.Proxy
+      Limits = ServerLimits.standard
+      Streams = sessions.Streams }
+    { host with Stages = { stages with Identify = sessions.Identify } }
+    served
+```
+
+- The sign-in and the sign-out are each a row that takes POST, so that the cross-site check is made. `IsCrossSite` is the
+  application's.
+- A sign-in needs `SignIn` in the options of `Fuaran.Identity`. Without it the function raises, and the request is a failure.
+- Both belong before the response begins. A function that pushes can sign nobody in. It can sign out, and that ends its own
+  stream. The next response then clears the cookie.
+- A stream that is opened after a sign-in, in the same request, is the new session's.
 - An `Authorization` line is not read. An application that takes one too wraps `Identify`, and asks `sessions.Identify` where
   there is no such line.
 - A stream that a visitor opened is under no session, and stays open as nobody's when the visitor signs in. The page opens it
@@ -283,8 +278,8 @@ let signOut app : RowHandler<_, _, _> =
 - **With more than one process over one store, a sign-out can be undone.** `Fuaran.Identity` 0.1.0 writes a session back with no
   condition. A request, or a sweep, that is in flight in one process can so bring back a session that another has just ended.
 - One lock covers the store calls of every session in a process, so a slow store makes every caller wait.
-- A response that clears the cookie says `Cache-Control: no-store`, in the place of what the handler said. A header line that
-  is for one cache alone, such as `CDN-Cache-Control`, is left as the handler gave it.
+- A response in which the package sets or clears the cookie says `Cache-Control: no-store`, in the place of what the handler
+  said. A header line that is for one cache alone, such as `CDN-Cache-Control`, is left as the handler gave it.
 
 ## In a test
 

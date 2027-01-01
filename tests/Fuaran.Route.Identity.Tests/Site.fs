@@ -31,12 +31,14 @@ let until (what: string) (holds: unit -> bool) : unit =
     if not (SpinWait.SpinUntil(holds, 120000)) then
         failtestf "never: %s" what
 
-/// The sessions of a test, in memory, with what the test wants to happen before each look-up.
+/// The sessions of a test, in memory, with what the test wants to happen before each act on them.
 [<Sealed>]
 type Store() =
     let inner = MemoryStore.createSessions ()
 
     member val Finding: SessionId -> Async<unit> = (fun _ -> async.Return()) with get, set
+    member val Putting: SessionRecord -> Async<unit> = (fun _ -> async.Return()) with get, set
+    member val Removing: SessionId -> Async<unit> = (fun _ -> async.Return()) with get, set
 
     member this.Witness: SessionStore = {
         inner with
@@ -44,6 +46,16 @@ type Store() =
                 fun id -> async {
                     do! this.Finding id
                     return! inner.Find id
+                }
+            Put =
+                fun id record -> async {
+                    do! this.Putting record
+                    do! inner.Put id record
+                }
+            Remove =
+                fun id -> async {
+                    do! this.Removing id
+                    do! inner.Remove id
                 }
     }
 
@@ -135,7 +147,7 @@ let cookieName = "the-session"
 /// What a test says of its site.
 type Setup = {
     Protocols: HttpProtocols
-    Rows: SiteRow list
+    Rows: Sessions<string> -> SiteRow list
     /// What is changed of the identity library's options.
     Options: Fuaran.Identity.AspNetCore.AdapterOptions -> Fuaran.Identity.AspNetCore.AdapterOptions
     /// What becomes of the function that fills the identify stage.
@@ -146,7 +158,7 @@ type Setup = {
 
 let setup: Setup = {
     Protocols = HttpProtocols.Http1
-    Rows = []
+    Rows = fun _ -> []
     Options = id
     Identify = id
     Streams = id
@@ -192,8 +204,19 @@ let private tableOf (rows: SiteRow list) : ServedSurface<string, string, string>
         |> ServedSurface.bind valid
         |> Result.defaultWith (failtestf "the bindings do not fit: %A")
 
+let cacheable = {
+    Field = "Cache-Control"
+    Content = "public, max-age=60"
+}
+
+let subjectOf (name: string) : Subject = {
+    Issuer = "https://issuer.example"
+    Id = name
+}
+
 /// A site that runs. Its rows are `/public` and `/private`, which answer who the caller is; `/open`, which opens a
-/// stream for anyone; `/sign-in/{name}` and `/sign-out`; and those of the setup.
+/// stream for anyone; `/sign-in/{name}` and `/sign-out`; `/sign-in/{name}/open` and `/sign-out/open`, which open a stream
+/// after that; and those of the setup.
 [<Sealed>]
 type Site(setup: Setup) =
     let store = Store()
@@ -214,37 +237,9 @@ type Site(setup: Setup) =
         context.Request.Headers.Cookie <- StringValues(Array.ofList cookies)
         context
 
-    let contextOfHead (head: RequestHead) =
-        contextOf (Wire.contentsOf "Cookie" head.Headers)
-
-    /// The lines that set or clear a cookie in the answer of the identity library.
-    let cookiesOf (context: HttpContext) = [
-        for line in context.Response.Headers.SetCookie -> { Field = "Set-Cookie"; Content = line }
-    ]
-
     let signIn (name: string) (context: HttpContext) =
-        SessionAdapter.signIn
-            {
-                Issuer = "https://issuer.example"
-                Id = name
-            }
-            (SessionMethod.Custom "test")
-            context
+        SessionAdapter.signIn (subjectOf name) (SessionMethod.Custom "test") context
         |> Async.AwaitTask
-
-    let signingIn: Handler =
-        fun admission _ -> async {
-            let context = contextOfHead admission.Matched.Request
-            let! _ = signIn (List.exactlyOne admission.Matched.Captures).Value context
-            return whole (cookiesOf context) ""
-        }
-
-    let signingOut: Handler =
-        fun admission _ -> async {
-            let context = contextOfHead admission.Matched.Request
-            do! SessionAdapter.signOut context |> Async.AwaitTask
-            return whole (cookiesOf context) ""
-        }
 
     let opening: Handler =
         fun admission _ -> async {
@@ -258,6 +253,25 @@ type Site(setup: Setup) =
                         opened.Add stream
                         stream.Run send)
             }
+        }
+
+    /// A cache may keep it, as far as the handler says.
+    let done': Handler = fun _ _ -> async { return whole [ cacheable ] "" }
+
+    let signingIn (sessions: Sessions<string>) (answer: Handler) : Handler =
+        fun admission body -> async {
+            do!
+                sessions.SignIn
+                    (subjectOf (List.exactlyOne admission.Matched.Captures).Value)
+                    (SessionMethod.Custom "test")
+
+            return! answer admission body
+        }
+
+    let signingOut (sessions: Sessions<string>) (answer: Handler) : Handler =
+        fun admission body -> async {
+            do! sessions.SignOut()
+            return! answer admission body
         }
 
     let app, _ =
@@ -314,9 +328,11 @@ type Site(setup: Setup) =
                         publicRow "/public" who
                         privateRow "/private" who
                         publicRow "/open" opening
-                        publicRow "/sign-in/{name:identifier}" signingIn
-                        publicRow "/sign-out" signingOut
-                        yield! setup.Rows
+                        publicRow "/sign-in/{name:identifier}" (signingIn sessions done')
+                        publicRow "/sign-in/{name:identifier}/open" (signingIn sessions opening)
+                        publicRow "/sign-out" (signingOut sessions done')
+                        publicRow "/sign-out/open" (signingOut sessions opening)
+                        yield! setup.Rows sessions
                     ])
                     app)
 
@@ -398,5 +414,44 @@ let get (site: Site) (target: string) (headers: (string * string) list) : int * 
 let askOverHttp2 (client: HttpClient) (site: Site) (method: HttpMethod) (target: string) (session: string) =
     Hosting.askOverHttp2 client site.Port method target (cookie session)
 
+/// The line that clears the cookie: its name, its path and its attributes are those it was set with.
+let cleared =
+    $"{cookieName}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly"
+
+let cacheControl (came: Wire.Came) : string list =
+    Wire.contentsOf "Cache-Control" came.Headers
+
 let setCookies (came: Wire.Came) : string list =
     Wire.contentsOf "Set-Cookie" came.Headers
+
+/// A stream that is open: the client that reads it, the header of its response, and the function that pushes it.
+type Opened = {
+    Client: Wire.Connection
+    Headers: HeaderField list
+    Stream: Stream
+}
+
+/// Ask for a stream at this target, and answer once it is open.
+let opensAt (site: Site) (target: string) (headers: (string * string) list) : Opened =
+    let connection = new Wire.Connection(site.Port)
+    connection.Send(request "GET" target headers)
+    let status, came = connection.ReadHead().Value
+    Expect.equal status 200 "the stream is opened"
+
+    {
+        Client = connection
+        Headers = came
+        Stream = next "stream" site.Opened
+    }
+
+let opens (site: Site) (headers: (string * string) list) : Opened = opensAt site "/open" headers
+
+let isOpen (what: string) (opened: Opened) : unit =
+    Expect.isTrue (opened.Stream.Push "piece") what
+    Expect.equal (opened.Client.ReadChunk()) (Some "piece") what
+
+/// It was cut off, and a piece that is pushed after that reaches nobody.
+let isClosed (what: string) (opened: Opened) : unit =
+    Expect.equal (opened.Client.ReadChunk()) None what
+    Expect.isFalse (opened.Stream.Push "late") what
+    Expect.isTrue (opened.Client.HasEnded()) what

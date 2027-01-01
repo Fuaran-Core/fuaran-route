@@ -501,7 +501,7 @@ register of streams and the sweep itself. Each has a mistake that no type refuse
 **It depends on both identity packages.** The sessions, their store and the decision are in `Fuaran.Identity`. The lock under
 which a session is found, decided and kept, and the register that a sign-out closes, are in `Fuaran.Identity.AspNetCore`. In
 this process a second lock beside the first would let a request bring back a session that was being signed out. Between
-processes nothing stops that, as section 16.6 of the specification says.
+processes nothing stops that, as section 16.7 of the specification says.
 
 **One function registers the identity library, and answers the two things the table needs.** The choice was between that and
 functions that read what an application had registered by itself. The library does not let its options be read back, so the
@@ -520,7 +520,7 @@ by nothing else.
 
 **The principal is made from the subject alone.** With the identifier of the session beside it, a handler could revoke that
 session, or list an account's others. It is also the session's credential, and would then be in every principal, which is what
-applications log and compare. A handler that signs out needs the `Cookie` lines, which it has.
+applications log and compare. A handler that signs out needs neither.
 
 **What a request presents.**
 
@@ -532,8 +532,8 @@ applications log and compare. A handler that signs out needs the `Cookie` lines,
   and that is for the cookie's name to prevent: the browser takes one that begins with `__Host-` from that host alone.
 - *A store that raises is a failure.* The session may be good, so nothing is cleared.
 
-**The cookie is cleared as the response starts**, so that a refusal and a failure clear it as a page does. A response that sets
-that cookie itself is left alone, since a sign-in with an old cookie would otherwise be undone by its own answer. A response
+**The cookie is cleared as the response starts**, so that a refusal and a failure clear it as a page does. A response to which
+a handler gave a line for that cookie is left alone. A response
 that clears it may not be cached: a public page with a clearing in it, given to others by a cache, would sign them out. That
 replaces what the handler said in `Cache-Control`, and a refusal to keep one page costs less.
 
@@ -554,8 +554,25 @@ its streams. How long it waits is the host's to say, and it has no default: it i
 A sweep that fails is told to a function of its own. The host's `Failed` is in the value that is mounted, which this call comes
 before, and most give the same function to both.
 
-**Signing in and out stay the application's.** The identity library does them on a context, which a handler does not have, so
-each application writes the few lines that `README.md` shows.
+**Signing in and out are two functions of `Sessions`, and not rows.** Which path signs in, what it asks for and where it goes
+next are the application's. What is the same for each is the act on the session, which the identity library does on a context,
+and a handler has none. An application that wrote that itself could forget the lines of the cookie, or take the request's own
+context, which may be another request's by then.
+
+- *They are given no session and no admission.* The session is that of the request that is being served, which the same value
+  carries that the identify stage wrote to. A handler could hand over an admission it kept, or a session it read from a form.
+  This way another session cannot be ended by mistake. The price is that a test of a handler alone must put the function in
+  its place.
+- *The cookie goes into the response by itself.* The functions could have answered its lines for the handler to add. Three
+  mistakes would then be open. Where the handler leaves them out, the old session has ended and the browser has no other.
+  Where it fails after the sign-in, the same. And where its reply is kept to be sent again, a session's credential is in the
+  record. The lines are added at the place that clears a cookie, so there is one rule for what a response says of it. What a
+  handler loses is the sight of them, and an application that wants a cookie of another make gives its own line, which stands.
+- *A sign-in whose response can no longer say so is undone.* A row's time can be over while the store is asked. A good
+  session that no browser has would stay until it expires. The act is not stopped half way, since the old session may have
+  been removed by then.
+- *Options that cannot sign in do not stop a start.* An application may only read sessions that another signs in to. The
+  function raises at its first use, before anything ends.
 
 **What this costs.** The principal's function takes one argument, and a second would break it. The package moves with every
 breaking release of the two identity packages, and their options are in its surface.

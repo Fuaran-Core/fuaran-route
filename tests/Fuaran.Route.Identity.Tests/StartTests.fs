@@ -151,7 +151,9 @@ let tests =
                 Expect.throwsT<InvalidOperationException> work what
 
             raises "identify" (fun () -> Served.within (sessions.Identify head) |> ignore)
-            raises "the register" (fun () -> Served.within (sessions.Streams.Begin head) |> ignore))
+            raises "the register" (fun () -> Served.within (sessions.Streams.Begin head) |> ignore)
+            raises "a sign-in" (fun () -> Served.within (sessions.SignIn (subjectOf "ann") SessionMethod.Oidc))
+            raises "a sign-out" (fun () -> Served.within (sessions.SignOut())))
 
         testCase
             "sessions whose streams are registered elsewhere identify nobody, and the application is told"

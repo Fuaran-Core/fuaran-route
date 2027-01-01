@@ -972,7 +972,7 @@
     {
       "id": "route-identity-cookie",
       "level": "tested",
-      "statement": "The cookie of a session that is not good is cleared, with the attributes it was set with, in the response of a public row, in a refusal, in a failure and at the start of a stream, and no cache may keep that response. Nothing is cleared for a good session, a visitor's, none, or one whose store raised. A response that sets or clears that cookie itself is left as it is, and so are the lines of other cookies.",
+      "statement": "The cookie of a session that is not good is cleared, with the attributes it was set with, in the response of a public row, in a refusal, in a failure and at the start of a stream, and no cache may keep that response. Nothing is cleared for a good session, a visitor's, none, or one whose store raised. A response to which a handler gave a line for that cookie is left as it is, and so are the lines of other cookies.",
       "boundary": "What was sent is compared, and not what a browser makes of it. Over HTTP/2 a public row and a refusal were tried.",
       "evidence": {
         "family": "Sessions.Cookie",
@@ -1012,9 +1012,33 @@
       }
     },
     {
+      "id": "route-identity-sign-in",
+      "level": "tested",
+      "statement": "A handler's sign-in begins a session and sets its cookie in one line, ends the session that was presented, a visitor's included, and closes that one's streams alone. A sign-out ends the session, closes its streams and clears the cookie, and clears it too where there is no session or one that is not good. A second call in one request acts on the session that the first left. A stream opened after a sign-in is the new session's, and after a sign-out nobody's. Where the store raises, the options cannot sign in or the subject is not valid, the request fails, the cookie stays and nothing is closed. A request that fails once somebody is signed in, or whose row's time is over by then, sets the new cookie. Where the time is over during the sign-in, the session it made is ended. Once the response has begun a sign-in raises and ends nothing, and a sign-out ends the session.",
+      "boundary": "A store in memory and one process. Over HTTP/2 one sign-in was tried. Where the store raises as it stores the new session, the one that was presented has been removed. A client that goes while it is signed in was not tried.",
+      "evidence": {
+        "family": "Sessions.SignIn",
+        "cases": [
+          "a sign-in sets the cookie of a new session, and ends the one the browser had and its streams",
+          "a sign-in over a session that is not good sets one cookie, which is the new one",
+          "over HTTP/2 a sign-in sets the cookie of a new session",
+          "a sign-out ends its session and clears the cookie, and so it does with no session that is good",
+          "a stream that is opened after a sign-in is the new session's, and after a sign-out nobody's",
+          "a second sign-in or sign-out in one request is of the session that the first one left",
+          "a store that raises while somebody is signed in or out makes the request a failure, and the cookie stays",
+          "where a sign-in is not to be had, the request is a failure and nothing ends",
+          "a request that fails after somebody was signed in sets the new cookie all the same",
+          "a row whose time is over while it signs somebody in leaves no session that no browser has",
+          "a row whose time is over after it signed somebody in sets the new cookie",
+          "once its response has begun, a request signs nobody in, and its sign-out ends the session"
+        ],
+        "host": "tests/Fuaran.Route.Identity.Tests/SignInTests.fs"
+      }
+    },
+    {
       "id": "route-identity-start",
       "level": "tested",
-      "statement": "An application does not start where its sessions are registered twice or not at all, or where the identity library refuses the options. Options with no store, and a wait between two sweeps that no timer can wait, are refused where they are given. The identity options' own rules by path neither refuse nor admit a request. Outside a request of its application, identify and the register raise. Where the adapter was given another register than that of the sessions, no request is served.",
+      "statement": "An application does not start where its sessions are registered twice or not at all, or where the identity library refuses the options. Options with no store, and a wait between two sweeps that no timer can wait, are refused where they are given. The identity options' own rules by path neither refuse nor admit a request. Outside a request of its application, identify, the register, a sign-in and a sign-out raise. Where the adapter was given another register than that of the sessions, no request is served.",
       "boundary": "That the wait between two sweeps is below the idle limit is not checked, since the identity options do not say the unit of their clock.",
       "evidence": {
         "family": "Sessions.Start",

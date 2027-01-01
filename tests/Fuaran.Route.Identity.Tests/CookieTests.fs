@@ -12,18 +12,6 @@ open Fuaran.Route.AspNetCore.Tests.Hosting
 open Fuaran.Route.Identity.Tests.Site
 open Microsoft.AspNetCore.Server.Kestrel.Core
 
-/// The line that clears the cookie: its name, its path and its attributes are those it was set with.
-let private cleared =
-    $"{cookieName}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly"
-
-let private cacheable = {
-    Field = "Cache-Control"
-    Content = "public, max-age=60"
-}
-
-let private cacheControl (came: Wire.Came) =
-    Wire.contentsOf "Cache-Control" came.Headers
-
 let private rows = [
     publicRow "/cacheable" (fun _ _ -> async.Return(whole [ cacheable ] "page"))
     publicRow "/raises" (fun _ _ -> async { return failwith "the handler failed" })
@@ -34,7 +22,7 @@ let tests =
         testCase
             "the cookie of a session that is not good is cleared on a public row, on a refusal, on a failure and on a stream"
             (fun () ->
-                use site = new Site({ setup with Rows = rows })
+                use site = new Site({ setup with Rows = fun _ -> rows })
                 let ended = site.SignIn "ann"
                 site.Revoke ended
 
@@ -76,7 +64,7 @@ let tests =
         testCase
             "nothing is cleared for a good session, a visitor's or none, and a cache may keep the response"
             (fun () ->
-                use site = new Site({ setup with Rows = rows })
+                use site = new Site({ setup with Rows = fun _ -> rows })
 
                 for headers in [ [ cookie (site.SignIn "ann") ]; [ cookie (site.Visit()) ]; [] ] do
                     for target in [ "/public"; "/private"; "/raises" ] do
@@ -100,22 +88,15 @@ let tests =
             Expect.equal (get site "/private" [ cookie ann ]) (200, "ann") "and it is")
 
         testCase "a response that sets or clears the cookie itself is left as it is" (fun () ->
-            use site = new Site(setup)
+            for own in [ $"{cookieName}=another; path=/"; $"{cookieName}=; max-age=0; path=/" ] do
+                let row =
+                    publicRow "/own" (fun _ _ ->
+                        async.Return(whole [ { Field = "Set-Cookie"; Content = own }; cacheable ] ""))
 
-            match setCookies (ask site "POST" "/sign-in/ann" [ cookie "no-such-session" ]) with
-            | [ line ] ->
-                let session = line.Split(';').[0].Substring(cookieName.Length + 1)
-
-                Expect.equal
-                    (get site "/private" [ cookie session ])
-                    (200, "ann")
-                    "the new session is the one that is set"
-            | lines -> failtestf "one line sets the cookie, and there were %A" lines
-
-            Expect.equal
-                (setCookies (ask site "POST" "/sign-out" [ cookie "no-such-session" ]))
-                [ cleared ]
-                "a sign-out clears it once")
+                use site = new Site({ setup with Rows = fun _ -> [ row ] })
+                let came = ask site "GET" "/own" [ cookie "no-such-session" ]
+                Expect.equal (setCookies came) [ own ] "its own line alone"
+                Expect.equal (cacheControl came) [ cacheable.Content ] "and it may be kept, as its handler said")
 
         testCase "a cookie of another name does not pass for the session's" (fun () ->
             let others = [
@@ -128,7 +109,7 @@ let tests =
                 publicRow "/others" (fun _ _ ->
                     async.Return(whole [ for line in others -> { Field = "Set-Cookie"; Content = line } ] ""))
 
-            use site = new Site({ setup with Rows = [ row ] })
+            use site = new Site({ setup with Rows = fun _ -> [ row ] })
 
             Expect.equal
                 (setCookies (ask site "GET" "/others" [ cookie "no-such-session" ]))

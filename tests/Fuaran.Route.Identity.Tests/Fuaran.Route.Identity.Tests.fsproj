@@ -21,6 +21,7 @@
     <Compile Include="IdentifyTests.fs" />
     <Compile Include="CookieTests.fs" />
     <Compile Include="StreamTests.fs" />
+    <Compile Include="SignInTests.fs" />
     <Compile Include="StartTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>

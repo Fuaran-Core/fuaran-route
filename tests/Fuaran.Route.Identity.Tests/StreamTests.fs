@@ -18,32 +18,6 @@ open Fuaran.Route.AspNetCore.Tests.Hosting
 open Fuaran.Route.Identity.Tests.Site
 open Microsoft.AspNetCore.Server.Kestrel.Core
 
-/// A stream that is open: the client that reads it, and the function that pushes it.
-type private Opened = {
-    Client: Wire.Connection
-    Stream: Stream
-}
-
-let private opens (site: Site) (headers: (string * string) list) : Opened =
-    let connection = new Wire.Connection(site.Port)
-    connection.Send(request "GET" "/open" headers)
-    Expect.equal (connection.ReadHead() |> Option.map fst) (Some 200) "the stream is opened"
-
-    {
-        Client = connection
-        Stream = next "stream" site.Opened
-    }
-
-let private isOpen (what: string) (opened: Opened) =
-    Expect.isTrue (opened.Stream.Push "piece") what
-    Expect.equal (opened.Client.ReadChunk()) (Some "piece") what
-
-/// It was cut off, and a piece that is pushed after that reaches nobody.
-let private isClosed (what: string) (opened: Opened) =
-    Expect.equal (opened.Client.ReadChunk()) None what
-    Expect.isFalse (opened.Stream.Push "late") what
-    Expect.isTrue (opened.Client.HasEnded()) what
-
 /// Wait until no stream is on the register.
 let private untilNone (site: Site) =
     until "no stream is registered" (fun () -> site.Connections.Count = 0)
@@ -135,7 +109,7 @@ let tests =
                     }
                 })
 
-            use site = new Site({ setup with Rows = [ row ] })
+            use site = new Site({ setup with Rows = fun _ -> [ row ] })
 
             for what, end' in
                 [

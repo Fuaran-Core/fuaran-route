@@ -5,7 +5,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <IsPackable>true</IsPackable>
     <PackageId>Fuaran.Route.Identity</PackageId>
-    <Description>Gives a Fuaran.Route table on Kestrel the sessions of Fuaran.Identity: who a request is from by its session cookie, and the register that closes the open streams of a session when it ends. It clears the cookie of a session that is not good, and has no rule of its own about who may reach what.</Description>
+    <Description>Gives a Fuaran.Route table on Kestrel the sessions of Fuaran.Identity: who a request is from by its session cookie, the register that closes the open streams of a session when it ends, and a sign-in and a sign-out for a handler to call. It clears the cookie of a session that is not good, and has no rule of its own about who may reach what.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>fsharp;fuaran;routing;route-table;aspnetcore;session;cookie</PackageTags>
   </PropertyGroup>

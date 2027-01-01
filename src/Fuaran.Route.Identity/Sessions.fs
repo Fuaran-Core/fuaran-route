@@ -35,8 +35,8 @@ type SessionSettings<'principal> = {
     Time: TimeProvider
 }
 
-/// What an application's sessions fill. `Identify` raises where the adapter was not given these `Streams`, since a session
-/// that ends would then leave its streams open.
+/// What an application's sessions fill, and what its handlers call. **All of it but `Streams` raises where the adapter was not
+/// given these `Streams`**, since a session that ends would then leave its streams open.
 type Sessions<'principal> = {
     /// For `Stages.Identify`. A signed-in session is its principal's. A visitor's session, and no session, is anonymous. A
     /// session that has ended, that is not known or that cannot be read is refused, and its cookie is then cleared.
@@ -44,28 +44,72 @@ type Sessions<'principal> = {
     /// For `AdapterOptions.Streams`. The streams of somebody who is signed in are closed by whatever ends their session, and
     /// no others are.
     Streams: StreamRegister<'principal>
+    /// For a handler: sign somebody in on the browser whose request is being served, once the application is sure who it is.
+    /// The session the browser had ends. **The cookie of the new one goes into the response by itself**, and is in none that the
+    /// handler sees. A later stream of this request is the new session's.
+    ///
+    /// It raises where the response has begun, and where the options have no `SignIn`. Nobody is then signed in.
+    SignIn: Subject -> SessionMethod -> Async<unit>
+    /// For a handler: end the session of the request that is being served, if it has one, and close its streams. The response
+    /// clears the cookie by itself, unless it has begun.
+    SignOut: unit -> Async<unit>
 }
 
 /// The sessions of `Fuaran.Identity` for a table on Kestrel.
 [<RequireQualifiedAccess>]
 module Sessions =
 
-    /// What the session of a request was found to be.
-    [<RequireQualifiedAccess>]
-    type private Found =
-        /// Nobody asked yet, or there is nobody signed in and nothing to clear.
-        | Nothing
-        | SignedIn of session: SessionId
-        | NotGood
-
-    /// One request: the application it came to, and what was found of it. Identify can still run when its request has been
-    /// answered, and then writes to a value that nobody reads.
+    /// One request: the application it came to, whose session it has, and what becomes of its cookie. Identify and a handler can
+    /// still run when their request has been answered, and then write to a value that nobody reads.
     [<Sealed>]
-    type private Asked(services: IServiceProvider) =
+    type private Asked(services: IServiceProvider, cookie: string) =
+        let gate = obj ()
+        let mutable session: SessionId option = None
+        let mutable cookies: string list option = None
+        let mutable setCookies = StringValues.Empty
+        let mutable hasBegun = false
+
         member _.Services = services
-        /// Whether its streams are registered here. The adapter begins a request before its caller is identified.
-        member val IsBegun = false with get, set
-        member val Found = Found.Nothing with get, set
+
+        /// The `Cookie` lines of the request, or what they are once a handler has signed somebody in or out.
+        member _.Cookies =
+            match cookies with
+            | Some lines -> lines
+            | None ->
+                invalidOp
+                    "The adapter was not given the `Streams` of these sessions, so a session that ends would leave its streams open. Give `AdapterOptions` the `Streams` too."
+
+        member _.Session = session
+        member _.HasBegun = lock gate (fun () -> hasBegun)
+        member _.Begin(lines: string list) = cookies <- Some lines
+
+        /// The session was looked up. What sets or clears its cookie goes into the response, if that has not begun.
+        member _.Found(found: SessionId option, lines: StringValues) =
+            lock gate (fun () ->
+                if not hasBegun then
+                    session <- found
+                    setCookies <- lines)
+
+        /// A handler changed the session. It answers whether the response can still say so.
+        member _.Changed(changed: SessionId option, lines: StringValues) : bool =
+            lock gate (fun () ->
+                session <- changed
+
+                if not hasBegun then
+                    setCookies <- lines
+
+                cookies <-
+                    Some [
+                        for session in Option.toList changed -> $"{cookie}={SessionId.value session}"
+                    ]
+
+                not hasBegun)
+
+        /// The response begins, or there will be none. What it is given is what sets or clears the cookie.
+        member _.Answer() : StringValues =
+            lock gate (fun () ->
+                hasBegun <- true
+                setCookies)
 
     /// Wait for a task. It hands over what it raised inside another exception, which says nothing.
     let private finished (work: Task<'answer>) : Async<'answer> = async {
@@ -75,35 +119,66 @@ module Sessions =
             return raise many.InnerException
     }
 
-    /// Ask the identity library about the session a request presents. **It is asked with a context made for the question**,
-    /// and never with that of the request: the library keeps its answer in the context, and the server gives the context of
-    /// a request that has been answered to the next one on the connection.
-    let private ask (principalOf: Subject -> 'principal) (asked: Asked) (head: RequestHead) = async {
-        let context = DefaultHttpContext(RequestServices = asked.Services)
+    let private cookiesOf (head: RequestHead) : string list = [
+        for header in head.Headers do
+            if String.Equals(header.Field, "Cookie", StringComparison.OrdinalIgnoreCase) then
+                header.Content
+    ]
 
-        context.Request.Headers.Cookie <-
-            StringValues [|
-                for header in head.Headers do
-                    if String.Equals(header.Field, "Cookie", StringComparison.OrdinalIgnoreCase) then
-                        header.Content
-            |]
+    /// What the identity library is asked with: these `Cookie` lines, in **a context made for the question and never that of
+    /// the request**. The library keeps its answer in the context, and the server gives the context of a request that has been
+    /// answered to the next one on the connection.
+    let private contextOf (asked: Asked) (cookies: string list) : HttpContext =
+        let context = DefaultHttpContext(RequestServices = asked.Services)
+        context.Request.Headers.Cookie <- StringValues(Array.ofList cookies)
+        context
+
+    /// Whose session the identity library left in a context.
+    let private sessionOf (context: HttpContext) : SessionId option =
+        SessionAdapter.tryConnectionPrincipal context
+        |> Option.bind SessionAdapter.trySplitConnectionPrincipal
+        |> Option.map fst
+
+    /// Ask the identity library about the session a request presents.
+    let private ask (principalOf: Subject -> 'principal) (cookie: string) (asked: Asked) (head: RequestHead) = async {
+        let context = contextOf asked (cookiesOf head)
 
         match! finished (SessionAdapter.decideAsync context) with
         | Decision.Admitted subject ->
             let principal = principalOf subject
-
-            let session, _ =
-                SessionAdapter.tryConnectionPrincipal context
-                |> Option.bind SessionAdapter.trySplitConnectionPrincipal
-                |> Option.get
-
-            asked.Found <- Found.SignedIn session
+            asked.Found(sessionOf context, StringValues.Empty)
             return Identity.Identified principal
         | Decision.Anonymous _
         | Decision.Refused Refusal.NonePresented -> return Identity.Anonymous
         | Decision.Refused _ ->
-            asked.Found <- Found.NotGood
+            context.Response.Cookies.Delete(cookie, SessionAdapter.cookieOptions ())
+            asked.Found(None, context.Response.Headers.SetCookie)
             return Identity.Refused
+    }
+
+    /// Run this to its end, also where the handler that waits for it is given up. The store is changed by then.
+    let private toItsEnd (work: Async<'answer>) : Async<'answer> = async {
+        return! finished (Async.StartAsTask(work, cancellationToken = CancellationToken.None))
+    }
+
+    /// Have the identity library change the session of the request. It answers the session whose cookie can no longer be sent,
+    /// if there is one. Where the library raises after it set the cookie, the response sets that cookie all the same, since the
+    /// store has its session.
+    let private change (asked: Asked) (work: HttpContext -> Task) : Async<SessionId option> = async {
+        let context = contextOf asked asked.Cookies
+        let! outcome = async { do! finished (task { do! work context }) } |> Async.Catch
+        let lines = context.Response.Headers.SetCookie
+
+        let unsent =
+            if lines.Count = 0 then
+                None
+            else
+                let session = sessionOf context
+                if asked.Changed(session, lines) then None else session
+
+        match outcome with
+        | Choice1Of2() -> return unsent
+        | Choice2Of2 why -> return raise why
     }
 
     /// Register a stream under its session, and then look the session up. It can have ended since the caller was identified:
@@ -115,10 +190,9 @@ module Sessions =
         (close: unit -> unit)
         : Async<StreamRegistration> =
         async {
-            match asked.Found with
-            | Found.Nothing
-            | Found.NotGood -> return StreamRegistration.Registered ignore
-            | Found.SignedIn session ->
+            match asked.Session with
+            | None -> return StreamRegistration.Registered ignore
+            | Some session ->
                 let entry = connections.Register(session, close)
 
                 let! stands =
@@ -135,15 +209,38 @@ module Sessions =
                     return raise why
         }
 
-    /// Clear the session's cookie, as the identity library clears it, unless this response sets it. A cache that several
-    /// people share must not keep such a response, since it would clear the cookie of each of them.
-    let private clearCookie (name: string) (response: HttpResponse) : unit =
+    let private signIn
+        (options: Fuaran.Identity.AspNetCore.AdapterOptions)
+        (asked: Asked)
+        (subject: Subject)
+        (method: SessionMethod)
+        : Async<unit> =
+        async {
+            if options.SignIn.IsNone then
+                invalidOp "The options of Fuaran.Identity have no `SignIn`, so nobody can be signed in."
+
+            if asked.HasBegun then
+                invalidOp "The response has begun, so it cannot set the cookie of a session. Nobody was signed in."
+
+            match! change asked (fun context -> SessionAdapter.signIn subject method context) with
+            | Some session ->
+                // No browser has it or will.
+                let! _ = finished (SessionAdapter.revokeSessionByIdAsync (options.Clock()) session asked.Services)
+
+                invalidOp
+                    "The response began while somebody was signed in, and could not set the cookie. The session was ended."
+            | None -> ()
+        }
+
+    /// Set or clear the session's cookie with these lines, unless this response sets it by itself. A cache that several people
+    /// share must not keep such a response, since it would give each of them the cookie of one.
+    let private setCookie (name: string) (response: HttpResponse) (lines: StringValues) : unit =
         let isSet =
             response.Headers.SetCookie
             |> Seq.exists (fun line -> line.Split('=').[0].Trim() = name)
 
-        if not isSet then
-            response.Cookies.Delete(name, SessionAdapter.cookieOptions ())
+        if lines.Count > 0 && not isSet then
+            response.Headers.SetCookie <- StringValues.Concat(response.Headers.SetCookie, lines)
             response.Headers.CacheControl <- "no-store"
 
     /// Stands in front of all that the application runs, and refuses a start where the sessions are registered twice.
@@ -160,18 +257,17 @@ module Sessions =
 
                     app.Use(fun (context: HttpContext) (rest: RequestDelegate) ->
                         task {
-                            let asked = Asked services
+                            let asked = Asked(services, cookie)
                             current.Value <- Some asked
 
                             context.Response.OnStarting(fun () ->
-                                match asked.Found with
-                                | Found.NotGood -> clearCookie cookie context.Response
-                                | Found.Nothing
-                                | Found.SignedIn _ -> ()
-
+                                setCookie cookie context.Response (asked.Answer())
                                 Task.CompletedTask)
 
-                            do! rest.Invoke context
+                            try
+                                do! rest.Invoke context
+                            finally
+                                asked.Answer() |> ignore
                         }
                         :> Task)
                     |> ignore
@@ -254,19 +350,22 @@ module Sessions =
             Identify =
                 fun head -> async {
                     let asked = asked ()
-
-                    if not asked.IsBegun then
-                        invalidOp
-                            "The adapter was given `Identify` of these sessions and not their `Streams`, so a session that ends would leave its streams open. Give `AdapterOptions` the `Streams` too."
-
-                    return! ask settings.Principal asked head
+                    asked.Cookies |> ignore
+                    return! ask settings.Principal settings.Identity.CookieName asked head
                 }
             Streams = {
                 Begin =
-                    fun _ -> async {
+                    fun head -> async {
                         let asked = asked ()
-                        asked.IsBegun <- true
+                        asked.Begin(cookiesOf head)
                         return fun stream -> register connections settings.Identity.Clock asked stream.Close
                     }
             }
+            SignIn =
+                fun subject method -> async { return! signIn settings.Identity (asked ()) subject method |> toItsEnd }
+            SignOut =
+                fun () -> async {
+                    let! _ = change (asked ()) SessionAdapter.signOut |> toItsEnd
+                    return ()
+                }
         }

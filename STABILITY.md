@@ -84,10 +84,10 @@ A draft: neither tagged nor published. The first version.
 `Fuaran.Identity.AspNetCore`, `FSharp.Core` and the ASP.NET Core shared framework:
 
 - `Sessions.add`, over `SessionSettings` and the application's services, answers a `Sessions`: what fills `Stages.Identify`
-  and `AdapterOptions.Streams`.
+  and `AdapterOptions.Streams`, and `SignIn` and `SignOut`, which a handler calls.
 
-`AdapterOptions`, `Subject` and, in what it does, the whole of `Fuaran.Identity.AspNetCore` are in its surface. A release of
-either identity package that breaks its contract breaks this one too. No other package here depends on them.
+`AdapterOptions`, `Subject`, `SessionMethod` and, in what it does, the whole of `Fuaran.Identity.AspNetCore` are in its surface.
+A release of either identity package that breaks its contract breaks this one too. No other package here depends on them.
 
 `Fuaran.Route.Testing`, which is for tests and depends on `Fuaran.Route`, `Fuaran.Transport` and `FSharp.Core`:
 

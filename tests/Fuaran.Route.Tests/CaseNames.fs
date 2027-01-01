@@ -38,6 +38,7 @@ let sessionFamilies: (string * string) list = [
     "Sessions.Identify", sessionProject + "/IdentifyTests.fs"
     "Sessions.Cookie", sessionProject + "/CookieTests.fs"
     "Sessions.Streams", sessionProject + "/StreamTests.fs"
+    "Sessions.SignIn", sessionProject + "/SignInTests.fs"
     "Sessions.Start", sessionProject + "/StartTests.fs"
 ]
 
