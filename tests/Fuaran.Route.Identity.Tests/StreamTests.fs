@@ -88,7 +88,8 @@ let tests =
 
             let read (from: System.IO.Stream) =
                 let bytes = Array.zeroCreate<byte> 5
-                from.ReadExactly(bytes.AsSpan())
+                use late = new CancellationTokenSource(120000)
+                from.ReadExactlyAsync(bytes, late.Token).AsTask().GetAwaiter().GetResult()
                 Text.Encoding.UTF8.GetString bytes
 
             let hers, herBody, herStream = opens ann
@@ -100,7 +101,7 @@ let tests =
 
             use signedOut = send HttpMethod.Post "/sign-out" ann
             Expect.equal signedOut.StatusCode HttpStatusCode.OK "signed out"
-            Expect.throws (fun () -> read herBody |> ignore) "her stream is cut off"
+            Expect.throwsT<HttpProtocolException> (fun () -> read herBody |> ignore) "her stream is cut off"
             Expect.isFalse (herStream.Push "late!") "and a later piece reaches nobody"
             Expect.isTrue (hisStream.Push "still") "his is open"
             Expect.equal (read hisBody) "still" "his is open"
