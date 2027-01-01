@@ -67,8 +67,8 @@ module Response =
     /// one to `HEAD`, nor with 204, 205 or 304: a server then writes no byte of what the response holds, and does not run
     /// what would push it. The method is compared with regard to case, as HTTP compares it.
     ///
-    /// It does not know `CONNECT`, which no row takes: HTTP gives a response to it from 200 to 299 no body, and this says
-    /// that it has one.
+    /// It does not know `CONNECT`, which no row takes: HTTP gives a response to it from 200 to 299 no body, and this can
+    /// say that it has one.
     let hasBody (method: string) (status: int) : bool =
         method <> "HEAD" && status <> 204 && status <> 205 && status <> 304
 
