@@ -188,7 +188,10 @@ let private answerTo (serving: Task<Response>) = Async.AwaitTask serving |> with
 let private timeTests =
     testList "time" [
         testCase "a wait for something that never comes fails its test" (fun () ->
-            Expect.throwsT<AssertException> (fun () -> endsWithin 0 never<unit>) "it is not waited for to be cancelled")
+            // Not zero, since work that has not begun to wait does end when it is cancelled.
+            Expect.throwsT<AssertException>
+                (fun () -> endsWithin 50 never<unit>)
+                "it is not waited for to be cancelled")
 
         testCase "a handler that ignores its cancellation and never answers is answered for at the limit" (fun () ->
             let handed = Handed()
