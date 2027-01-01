@@ -1132,12 +1132,12 @@
     {
       "id": "identity-library-decides-sessions",
       "level": "assumed",
-      "statement": "`Fuaran.Identity` and `Fuaran.Identity.AspNetCore` decide rightly whether a session is good and whose it is, sign in only whom they are told to, and close the register's entries of a session that they end. The store answers what was last put in it, and is the one that every process of the application uses. An identifier of a session is known only to the browser it was given to and to the application.",
-      "boundary": "The tests run the two libraries as they are published and try each way a session ends once. They do not repeat those libraries' own tests, and a store over a database was not tried.",
+      "statement": "`Fuaran.Identity` and `Fuaran.Identity.AspNetCore` decide rightly whether a session is good and whose it is, sign in only whom they are told to, and close the register's entries of a session that they end. The store answers what was last put in it, and one process uses it. An identifier of a session is known only to the browser it was given to and to the application.",
+      "boundary": "The tests run the two libraries as they are published and try each way a session ends once. They do not repeat those libraries' own tests, and a store over a database was not tried. Where more than one process uses the store, a session that one ended can be written back by another, so a sign-out can be undone.",
       "class": "host-premise",
       "closes": "permanent",
       "evidence": {
-        "assumption": "the identity library's answer about a session is right, and its store keeps what it is given"
+        "assumption": "the identity library's answer about a session is right, and its store keeps what it is given and has one process"
       }
     },
     {

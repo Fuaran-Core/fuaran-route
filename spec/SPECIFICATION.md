@@ -968,7 +968,9 @@ pushed response all do it. **It changes no verdict.**
 - A response that clears the cookie says `Cache-Control: no-store`, and nothing else a handler gave in that line. Kept by a
   cache that several people share, it would clear the cookie of each. A line that is meant for one cache alone is left.
 - A clearing names the cookie and not its content. Where a browser has been given a new session since it sent the request,
-  the answer clears that one. The new session is still in the store, and its user signs in again.
+  the answer clears that one. **The old session can have been good when the request was sent**: a sign-in ends the session it
+  replaces, a visitor's included, and the request is read after that. The new session is still in the store, and its user
+  signs in again.
 
 ### 16.3 The streams of a session
 
@@ -982,7 +984,7 @@ a stream whose session ended between the two.
 These end every stream of a session, and no other session's:
 
 - a sign-out, a revocation by its identifier, and the sign-in that replaces it, at once, where this process does them;
-- its expiry, its being idle, and what another process did, at the next **sweep**.
+- its expiry, and its end in another process where that was not undone (section 16.6), at the next **sweep**.
 
 A stream under no key is ended by none of them. One that a visitor opened stays open as nobody's when the visitor signs in.
 
@@ -1010,3 +1012,9 @@ is the row's requirement.
 - It signs nobody in or out. A host's handlers do, and give the lines that the identity library sets on a response of its own.
 - It begins no visitor's session.
 - It compares the wait between two sweeps with no limit of the identity options, since those are in the unit of their own clock.
+- **It does not keep a session ended across processes.** At version 0.1.0 the identity library reads a session, decides, and
+  writes it back with no condition, under a lock of its own process. In an application of more than one process over one store,
+  a request or a sweep that is in flight in one can write back a session that another ended in between. A sign-out, a
+  revocation or a replacement is then undone, and the session is good again.
+- It does not keep one caller from waiting for another. That lock covers the store calls of every session, so a slow store makes
+  every caller of the process wait.

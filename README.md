@@ -231,8 +231,8 @@ app
 
 - A session that somebody signed in to is its principal's. A visitor's session and no session are anonymous. Any other is a
   bad credential, and the response clears its cookie, whatever it answers.
-- Whatever ends a session closes its streams: a sign-out, a revocation, the sign-in that replaces it, or its time. The package
-  runs the sweep that the last needs.
+- Whatever ends a session in this process closes its streams: a sign-out, a revocation, the sign-in that replaces it, or
+  its time. The package runs the sweep that the last needs.
 - The options of `Fuaran.Identity` are given here and nowhere else. An application that also calls
   `AddFuaranIdentitySessions` does not start. `UseFuaranIdentitySessions` is not called: the table says who may reach what,
   and the path rules of those options have no effect.
@@ -280,8 +280,11 @@ let signOut app : RowHandler<_, _, _> =
   there is no such line.
 - A stream that a visitor opened is under no key, and stays open as nobody's when the visitor signs in. The page opens it
   again after a sign-in.
-- Where one tab signs in while a request of another is on its way with an old session's cookie, the answer to that request
-  clears the new cookie too. The user then signs in again.
+- A sign-in ends the session it replaces, a visitor's too. A request that the same browser sent just before it, with a cookie
+  that was good then, can be read just after it. The answer to that request clears the new cookie, and the user signs in again.
+- **With more than one process over one store, a sign-out can be undone.** `Fuaran.Identity` 0.1.0 writes a session back with no
+  condition. A request, or a sweep, that is in flight in one process can so bring back a session that another has just ended.
+- One lock covers the store calls of every session in a process, so a slow store makes every caller wait.
 - A response that clears the cookie says `Cache-Control: no-store`, in the place of what the handler said. A header line that
   is for one cache alone, such as `CDN-Cache-Control`, is left as the handler gave it.
 

@@ -492,8 +492,9 @@ register of streams and the sweep itself. Each has a mistake that no type refuse
 `Fuaran.Route.Identity`. Only an application that takes it takes the identity packages.
 
 **It depends on both identity packages.** The sessions, their store and the decision are in `Fuaran.Identity`. The lock under
-which a session is found, decided and kept, and the register that a sign-out closes, are in `Fuaran.Identity.AspNetCore`. A
-second lock beside the first would let a request bring back a session that was being signed out.
+which a session is found, decided and kept, and the register that a sign-out closes, are in `Fuaran.Identity.AspNetCore`. In
+this process a second lock beside the first would let a request bring back a session that was being signed out. Between
+processes nothing stops that, as section 16.6 of the specification says.
 
 **One function registers the identity library, and answers the three things the table needs.** The choice was between that and
 functions that read what an application had registered by itself. The library does not let its options be read back, so the
@@ -528,21 +529,22 @@ that cookie itself is left alone, since a sign-in with an old cookie would other
 that clears it may not be cached: a public page with a clearing in it, given to others by a cache, would sign them out. That
 replaces what the handler said in `Cache-Control`, and a refusal to keep one page costs less.
 
-**A clearing can take a newer cookie with it**, where a tab sends the old one while another signs in. A browser has no clearing
-that depends on the content. Not clearing at all would send the dead cookie with every request for as long as the browser
-keeps it. The user signs in again, which is the smaller harm.
+**A clearing can take a newer cookie with it.** A sign-in ends the session it replaces, a visitor's too, so a request that
+another tab sent just before, with a cookie that was good, is refused if it is read just after. Its answer clears the new
+cookie. A browser has no clearing that depends on the content. Not clearing at all would send a dead cookie with every request
+for as long as the browser keeps it. The user signs in again, which is the smaller harm.
 
 **A stream is registered first and looked up second.** A session that ends before the registration is then found ended, and one
-that ends after it is closed by what ended it. The identity library's own look-up also counts the session as used.
+that ends after it is closed by what ended it. The identity library's own look-up writes nothing.
 
 **A visitor's stream has no key.** Under the visitor's session it would be closed when the visitor signs in. But it was opened
 as nobody's, sends what anyone may see, and would have to be opened again at once. A page that shows more once somebody has
 signed in opens its stream again itself.
 
 **The package runs the sweep.** The identity library has one and nobody calls it, and without it a session that expires keeps
-its streams. How long it waits is the host's to say, and it has no default: it is how late an expiry, or a sign-out in another
-process, closes a stream. A sweep that fails is told to a function of its own. The host's `Failed` is in the value that is
-mounted, which this call comes before, and most give the same function to both.
+its streams. How long it waits is the host's to say, and it has no default: it is how late an expiry closes a stream.
+A sweep that fails is told to a function of its own. The host's `Failed` is in the value that is mounted, which this call comes
+before, and most give the same function to both.
 
 **Signing in and out stay the application's.** The identity library does them on a context, which a handler does not have, so
 each application writes the few lines that `README.md` shows.

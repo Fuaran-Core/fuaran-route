@@ -25,9 +25,9 @@ type SessionSettings<'principal> = {
     Identity: Fuaran.Identity.AspNetCore.AdapterOptions
     /// The application's principal for the subject of a session.
     Principal: Subject -> 'principal
-    /// How long to wait between two sweeps. A sweep closes the streams of every session that has expired, or that another
-    /// process ended, and counts each other session with an open stream as used. Keep it well below the idle limit: a
-    /// session that is only watched is idle to a request that comes later than that after the last sweep.
+    /// How long to wait between two sweeps. A sweep closes the streams of every session that has expired, and counts each
+    /// other session with an open stream as used. Keep it well below the idle limit: a session that is only watched is idle
+    /// to a request that comes later than that after the last sweep.
     SweepEvery: TimeSpan
     /// Handed what a sweep raised. It is not waited for, and what it raises is dropped. The next sweep runs all the same.
     Failed: exn -> Async<unit>
