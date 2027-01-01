@@ -341,13 +341,20 @@ is in view where the application is composed, and cannot be prevented here.
 closed browser would be an error in the log. A body that is broken or too slow is a failure, as the server tells it. The
 library has no refusal for it, and one made here would be a decision.
 
-**A pushed response is registered before its first byte, under a key the host names.**
+**A pushed response is registered before its first byte, with a register that knows what closes it.**
 
-- *The key is given by a function of the head and the principal.* A response does not say whose it is. The adapter notes what
-  identify answered, so the caller is not looked up again.
-- *A register can refuse.* A session can end between identify and the registration, and a stream opened then would outlive it.
-  The adapter hands over how many closes there had been before identify was asked. That needs no clock, and a register that
-  can look the session up may do that and leave the number alone.
+- *The register and the key are one value.* Changed on 2027-01-01, before any release: until then the options had a field for
+  each. A host that gave the register and left the key at none, or at another register's, had streams that outlived their
+  session, and nothing said so. Two fields of one record would be no better, since a copy can change one of them. So the
+  adapter hands over what it knows, the head, the principal and how the stream is ended, and the register alone makes a key of
+  it, if it has keys. An application that wants nothing to close its streams writes that.
+- *A response does not say whose it is.* The adapter notes what identify answered, so the caller is not looked up again.
+- *A register begins a request, and can refuse its stream.* A session can end between identify and the registration, and a stream
+  opened then would outlive it. Changed with the above: the adapter handed over a count of closes, which only the register in
+  memory read. Every other register had to answer a number that meant nothing. Now a register is told that a request begins,
+  and keeps to itself what it notes then: memory its count, one over a shared store perhaps a mark of that store, which is why
+  the step may wait. One that looks the session up notes nothing. Closing a key was in the port too, and the adapter never
+  asked for it. It is now the memory's own.
 - *The register in memory refuses where it no longer knows.* It keeps a stated number of closed keys, so its size is bounded. A
   refused stream is opened again by its client. One that outlives its session is not noticed.
 - *A closed stream is cut off, not ended.* A proper end would tell the client that it has the whole body. It is also the only
@@ -496,18 +503,19 @@ which a session is found, decided and kept, and the register that a sign-out clo
 this process a second lock beside the first would let a request bring back a session that was being signed out. Between
 processes nothing stops that, as section 16.6 of the specification says.
 
-**One function registers the identity library, and answers the three things the table needs.** The choice was between that and
+**One function registers the identity library, and answers the two things the table needs.** The choice was between that and
 functions that read what an application had registered by itself. The library does not let its options be read back, so the
 clock, the cookie's name and the store would have been said twice, and could differ. Said once, they cannot. What clears the
 cookie and what sweeps are added by the same call, in front of the pipeline and beside it, so that an application has no order
 to get right. What is left to get wrong is refused at the start: the sessions registered twice, options the identity library
-refuses, no store. An application can still give the register and leave out the key. Then no stream of a session is closed,
-and the type of `Sessions` says that the three belong together.
+refuses, no store. An application can still give another register beside this identify stage, and a sign-out would then leave
+the streams of its session open. Neither value can be seen from the other at the start, so the stage refuses to answer, and no
+request is served. The register without the stage is not refused: a caller that is not a session's has no session to end.
 
 **Identify is never given the request.** The identity library keeps its answer in the context it is asked with, and Kestrel
 gives the context of a request that is over to the next one on the connection. A store that answers late would then have written
 one caller's session into another's request. Each question has a context of its own, made of the `Cookie` lines. What was found
-goes to the key and to the response by a value that the request's own flow of execution carries, one for each request and held
+goes to the register and to the response by a value that the request's own flow of execution carries, one for each request and held
 by nothing else.
 
 **The principal is made from the subject alone.** With the identifier of the session beside it, a handler could revoke that
@@ -537,7 +545,7 @@ for as long as the browser keeps it. The user signs in again, which is the small
 **A stream is registered first and looked up second.** A session that ends before the registration is then found ended, and one
 that ends after it is closed by what ended it. The identity library's own look-up writes nothing.
 
-**A visitor's stream has no key.** Under the visitor's session it would be closed when the visitor signs in. But it was opened
+**A visitor's stream is under no session.** Under the visitor's it would be closed when the visitor signs in. But it was opened
 as nobody's, sends what anyone may see, and would have to be opened again at once. A page that shows more once somebody has
 signed in opens its stream again itself.
 

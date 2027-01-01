@@ -7,9 +7,7 @@ module Fuaran.Route.Identity.Tests.Site
 
 open System
 open System.Collections.Concurrent
-open System.Net
 open System.Net.Http
-open System.Net.Sockets
 open System.Threading
 open System.Threading.Channels
 open System.Threading.Tasks
@@ -142,6 +140,8 @@ type Setup = {
     Options: Fuaran.Identity.AspNetCore.AdapterOptions -> Fuaran.Identity.AspNetCore.AdapterOptions
     /// What becomes of the function that fills the identify stage.
     Identify: (RequestHead -> Async<Identity<string>>) -> RequestHead -> Async<Identity<string>>
+    /// What the adapter is given in the place of the register of the sessions.
+    Streams: StreamRegister<string> -> StreamRegister<string>
 }
 
 let setup: Setup = {
@@ -149,6 +149,7 @@ let setup: Setup = {
     Rows = []
     Options = id
     Identify = id
+    Streams = id
 }
 
 let private tableOf (rows: SiteRow list) : ServedSurface<string, string, string> =
@@ -300,10 +301,7 @@ type Site(setup: Setup) =
                 let host = hostOf handed
 
                 Adapter.mount
-                    {
-                        optionsWith sessions.Streams with
-                            StreamKey = sessions.StreamKey
-                    }
+                    (optionsWith (setup.Streams sessions.Streams))
                     {
                         host with
                             Time = rowClock
@@ -396,34 +394,9 @@ let get (site: Site) (target: string) (headers: (string * string) list) : int * 
     let came = ask site "GET" target headers
     came.Status, came.Body
 
-/// A client of HTTP/2 without TLS, which keeps no cookies of its own and calls `connects` for each connection it makes.
-let http2Client (connects: unit -> unit) : HttpClient =
-    new HttpClient(
-        new SocketsHttpHandler(
-            UseCookies = false,
-            ConnectCallback =
-                fun context token ->
-                    connects ()
-                    let socket = new Socket(SocketType.Stream, ProtocolType.Tcp)
-
-                    task {
-                        do! socket.ConnectAsync(context.DnsEndPoint, token)
-                        return new NetworkStream(socket, true) :> System.IO.Stream
-                    }
-                    |> ValueTask<System.IO.Stream>
-        )
-    )
-
 /// Ask over HTTP/2 with this session, and answer once the head of the response has come.
 let askOverHttp2 (client: HttpClient) (site: Site) (method: HttpMethod) (target: string) (session: string) =
-    use message =
-        new HttpRequestMessage(method, $"http://127.0.0.1:{site.Port}{target}")
-
-    message.Version <- HttpVersion.Version20
-    message.VersionPolicy <- HttpVersionPolicy.RequestVersionExact
-    message.Headers.Host <- "app.example"
-    message.Headers.Add("Cookie", $"{cookieName}={session}")
-    client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult()
+    Hosting.askOverHttp2 client site.Port method target (cookie session)
 
 let setCookies (came: Wire.Came) : string list =
     Wire.contentsOf "Set-Cookie" came.Headers

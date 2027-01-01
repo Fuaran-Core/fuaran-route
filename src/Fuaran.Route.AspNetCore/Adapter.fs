@@ -20,23 +20,13 @@ type AdapterOptions<'principal> = {
     Posture: Posture
     /// The limits the server is given: `ServerLimits.standard`, or others.
     Limits: ServerLimits
-    /// Where each pushed response is registered while it is open.
-    Streams: StreamRegister
-    /// The key a pushed response is registered under, from the request and the principal its `Identify` answered, or none.
-    /// It decides nothing about access: the request has been admitted.
-    StreamKey: RequestHead -> 'principal option -> string option
+    /// Where each pushed response is registered while it is open, and what closes it.
+    Streams: StreamRegister<'principal>
 }
 
 /// Fuaran.Route on Kestrel.
 [<RequireQualifiedAccess>]
 module Adapter =
-
-    /// What is noted of a request when its caller is identified.
-    [<Struct>]
-    type private Noted<'principal> = {
-        ClosesBefore: int64
-        Principal: 'principal option
-    }
 
     /// Give the application something that failed. It is not waited for, and what it raises is dropped.
     let private tell (host: ServeHost<'principal, 'scope, 'requirement>) (why: exn) : unit =
@@ -53,24 +43,16 @@ module Adapter =
     /// nothing of it is written and its function is not run. It raises where registering raised, and nothing has then been
     /// written either.
     let private push
-        (options: AdapterOptions<'principal>)
+        (register: (unit -> unit) -> Async<StreamRegistration>)
         (fails: exn -> unit)
         (context: HttpContext)
         (lifetime: IHttpRequestLifetimeFeature)
-        (key: string option)
-        (closesBefore: int64)
         (body: (ReadOnlyMemory<byte> -> Async<bool>) -> Async<unit>)
         : Task =
         task {
             let stream = PushedStream lifetime
 
-            let! registration =
-                options.Streams.Register {
-                    Key = key
-                    ClosesBefore = closesBefore
-                    Close = stream.Close
-                }
-                |> Async.StartAsTask
+            let! registration = register stream.Close |> Async.StartAsTask
 
             let takeOff =
                 match registration with
@@ -133,7 +115,9 @@ module Adapter =
             let lifetime = context.Features.GetRequiredFeature<IHttpRequestLifetimeFeature>()
             let head = Incoming.head context
             let body = Incoming.Body(context, lifetime)
-            let noted = ref { ClosesBefore = 0L; Principal = None }
+            // What registers a stream of this request, once its caller has been identified. Nothing is pushed before that.
+            let register =
+                ref (fun (_: unit -> unit) -> async { return StreamRegistration.Refused })
 
             // The library counts the body against the row's limit, which can be above the server's own.
             let bodySize = context.Features.Get<IHttpMaxRequestBodySizeFeature>()
@@ -142,18 +126,16 @@ module Adapter =
                 bodySize.MaxRequestBodySize <- Nullable()
 
             let identify request = async {
-                let closesBefore = options.Streams.ClosesSoFar()
+                let! registerFor = options.Streams.Begin head
                 let! identity = host.Stages.Identify request
 
-                noted.Value <- {
-                    ClosesBefore = closesBefore
-                    Principal =
-                        match identity with
-                        | Identity.Identified principal -> Some principal
-                        | Identity.Anonymous
-                        | Identity.Refused -> None
-                }
+                let principal =
+                    match identity with
+                    | Identity.Identified principal -> Some principal
+                    | Identity.Anonymous
+                    | Identity.Refused -> None
 
+                register.Value <- fun close -> registerFor { Principal = principal; Close = close }
                 return identity
             }
 
@@ -183,10 +165,7 @@ module Adapter =
                 // Nothing was answered, and a server left to itself would write an empty success.
                 lifetime.Abort()
             | Some response ->
-                let openStream push' =
-                    let key = options.StreamKey head noted.Value.Principal
-                    push options (tell host) context lifetime key noted.Value.ClosesBefore push'
-
+                let openStream = push register.Value (tell host) context lifetime
                 do! write (tell host) context.Response lifetime head.Method openStream response
 
             do! body.Settled()

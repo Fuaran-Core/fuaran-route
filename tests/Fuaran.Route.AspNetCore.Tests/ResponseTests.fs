@@ -146,7 +146,7 @@ let tests =
                     answering "/pushed" (pushing 200 [ "pushed" ] pushed)
                 ]
 
-            use running = mounted (optionsWith memory.Register) (hostOf (Handed())) table
+            use running = mounted (optionsWith (byUser memory)) (hostOf (Handed())) table
             use connection = new Connection(running.Port)
 
             for target, length in [ "/whole", [ "5" ]; "/none", []; "/pushed", []; "/missing", [] ] do

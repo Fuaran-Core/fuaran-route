@@ -35,18 +35,15 @@ type SessionSettings<'principal> = {
     Time: TimeProvider
 }
 
-/// The stages and the register that an application's sessions fill. **All three belong together:** with another register, or
-/// with another key, a session that ends leaves its streams open.
+/// What an application's sessions fill. `Identify` raises where the adapter was not given these `Streams`, since a session
+/// that ends would then leave its streams open.
 type Sessions<'principal> = {
     /// For `Stages.Identify`. A signed-in session is its principal's. A visitor's session, and no session, is anonymous. A
     /// session that has ended, that is not known or that cannot be read is refused, and its cookie is then cleared.
     Identify: RequestHead -> Async<Identity<'principal>>
-    /// For `AdapterOptions.Streams`. It is the register of the identity library, so whatever ends a session there closes
-    /// its streams here.
-    Streams: StreamRegister
-    /// For `AdapterOptions.StreamKey`: the identifier of the session, where somebody is signed in. **It is the session's
-    /// credential**, so it belongs in no log.
-    StreamKey: RequestHead -> 'principal option -> string option
+    /// For `AdapterOptions.Streams`. The streams of somebody who is signed in are closed by whatever ends their session, and
+    /// no others are.
+    Streams: StreamRegister<'principal>
 }
 
 /// The sessions of `Fuaran.Identity` for a table on Kestrel.
@@ -58,7 +55,7 @@ module Sessions =
     type private Found =
         /// Nobody asked yet, or there is nobody signed in and nothing to clear.
         | Nothing
-        | SignedIn of session: string
+        | SignedIn of session: SessionId
         | NotGood
 
     /// One request: the application it came to, and what was found of it. Identify can still run when its request has been
@@ -66,6 +63,8 @@ module Sessions =
     [<Sealed>]
     type private Asked(services: IServiceProvider) =
         member _.Services = services
+        /// Whether its streams are registered here. The adapter begins a request before its caller is identified.
+        member val IsBegun = false with get, set
         member val Found = Found.Nothing with get, set
 
     /// Wait for a task. It hands over what it raised inside another exception, which says nothing.
@@ -98,7 +97,7 @@ module Sessions =
                 |> Option.bind SessionAdapter.trySplitConnectionPrincipal
                 |> Option.get
 
-            asked.Found <- Found.SignedIn(SessionId.value session)
+            asked.Found <- Found.SignedIn session
             return Identity.Identified principal
         | Decision.Anonymous _
         | Decision.Refused Refusal.NonePresented -> return Identity.Anonymous
@@ -113,16 +112,17 @@ module Sessions =
         (connections: ConnectionRegister)
         (clock: unit -> int64)
         (asked: Asked)
-        (stream: OpeningStream)
+        (close: unit -> unit)
         : Async<StreamRegistration> =
         async {
-            match stream.Key with
-            | None -> return StreamRegistration.Registered ignore
-            | Some key ->
-                let entry = connections.Register(SessionId key, stream.Close)
+            match asked.Found with
+            | Found.Nothing
+            | Found.NotGood -> return StreamRegistration.Registered ignore
+            | Found.SignedIn session ->
+                let entry = connections.Register(session, close)
 
                 let! stands =
-                    async { return! finished (SessionAdapter.canPushAsync (clock ()) (SessionId key) asked.Services) }
+                    async { return! finished (SessionAdapter.canPushAsync (clock ()) session asked.Services) }
                     |> Async.Catch
 
                 match stands with
@@ -251,17 +251,22 @@ module Sessions =
         |> ignore
 
         {
-            Identify = fun head -> async { return! ask settings.Principal (asked ()) head }
+            Identify =
+                fun head -> async {
+                    let asked = asked ()
+
+                    if not asked.IsBegun then
+                        invalidOp
+                            "The adapter was given `Identify` of these sessions and not their `Streams`, so a session that ends would leave its streams open. Give `AdapterOptions` the `Streams` too."
+
+                    return! ask settings.Principal asked head
+                }
             Streams = {
-                // The session is looked up, so nothing goes by how many closes there have been.
-                ClosesSoFar = fun () -> 0L
-                Register =
-                    fun stream -> async { return! register connections settings.Identity.Clock (asked ()) stream }
-                Close = fun key -> async { connections.CloseSession(SessionId key) |> ignore }
+                Begin =
+                    fun _ -> async {
+                        let asked = asked ()
+                        asked.IsBegun <- true
+                        return fun stream -> register connections settings.Identity.Clock asked stream.Close
+                    }
             }
-            StreamKey =
-                fun _ principal ->
-                    match principal, asked().Found with
-                    | Some _, Found.SignedIn session -> Some session
-                    | _ -> None
         }

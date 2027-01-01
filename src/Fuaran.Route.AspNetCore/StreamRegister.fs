@@ -5,40 +5,49 @@ namespace Fuaran.Route.AspNetCore
 
 open System
 open System.Collections.Generic
-
-/// A pushed response that is about to be opened.
-type OpeningStream = {
-    /// What it is closed by. None where the host named no key for it, and then no key closes it.
-    Key: string option
-    /// What `StreamRegister.ClosesSoFar` answered just before the caller of this request was identified.
-    ClosesBefore: int64
-    /// End the stream now. It can be called from any thread, more than once, and after the stream has ended.
-    Close: unit -> unit
-}
+open Fuaran.Route
 
 /// What a register answers for a stream.
 [<RequireQualifiedAccess>]
 type StreamRegistration =
     /// It is registered. The function takes it off again, and is called once, when the stream has ended.
     | Registered of takeOff: (unit -> unit)
-    /// Its key is closed. Nothing of the response is then written, and the function that pushes is not run.
+    /// What it is closed by has closed. Nothing of the response is then written, and the function that pushes is not run.
     | Refused
 
-/// Where the open pushed responses of a host are kept, so that each can be closed by its key, as those of a session are
-/// when it ends. A register supplies these functions, and keys are compared exactly.
-///
-/// **A key can be closed after the caller was identified and before the stream is registered.** `Register` then answers
-/// `Refused`, or a session that has ended keeps a stream. A register that can look the key up does so once it has
-/// registered the stream. One that cannot goes by `ClosesBefore`.
-type StreamRegister = {
-    /// How many keys have been closed until now. A register that looks its keys up may answer any number.
-    ClosesSoFar: unit -> int64
-    /// Register a stream before anything of it is written. One that raises has registered nothing, and the request is
-    /// answered as a failure.
-    Register: OpeningStream -> Async<StreamRegistration>
-    /// Close every stream under a key.
-    Close: string -> Async<unit>
+/// A pushed response that is about to be opened.
+type OpeningStream<'principal> = {
+    /// Whom `Identify` answered, where it was somebody.
+    Principal: 'principal option
+    /// End the stream now. It can be called from any thread, more than once, and after the stream has ended.
+    Close: unit -> unit
 }
+
+/// Where the open pushed responses of a host are kept, so that each can be closed: those of a session, when it ends. **What
+/// a stream is closed by is the register's own to know**, and no second option of the adapter says it.
+///
+/// `StreamMemory` answers one for a single process. An application writes its own over what its processes share.
+type StreamRegister<'principal> = {
+    /// Begin a request, just before its caller is identified. What is answered registers a stream of that request, before
+    /// anything of it is written, and is called where its response is pushed.
+    ///
+    /// **A session can end after its caller was identified and before the stream is registered.** The stream is then
+    /// `Refused`, or a session that has ended keeps it. A register that can look the session up does so once it has
+    /// registered the stream. One that cannot notes here what has been closed until now.
+    ///
+    /// Where either step raises, nothing stays registered and the request is answered as a failure.
+    Begin: RequestHead -> Async<OpeningStream<'principal> -> Async<StreamRegistration>>
+}
+
+/// Registers of pushed responses.
+[<RequireQualifiedAccess>]
+module StreamRegister =
+
+    /// For an application whose streams nothing closes: each ends by itself, or when its client leaves. **The stream of
+    /// somebody who signs out stays open.**
+    let closedByNothing<'principal> : StreamRegister<'principal> = {
+        Begin = fun _ -> async { return fun _ -> async { return StreamRegistration.Registered ignore } }
+    }
 
 /// The open streams of one process, in memory. Another process does not see them.
 ///
@@ -51,8 +60,8 @@ type StreamMemory(remembered: int) =
     do ArgumentOutOfRangeException.ThrowIfNegative(remembered, nameof remembered)
 
     let gate = obj ()
-    /// The streams under each key, each by a name of its own.
-    let byKey = Dictionary<string, Dictionary<obj, OpeningStream>>()
+    /// What closes the streams under each key, each by a name of its own.
+    let byKey = Dictionary<string, Dictionary<obj, unit -> unit>>()
     let mutable count = 0
 
     /// The count of closes when each remembered key was last closed, and the order they were closed in.
@@ -79,23 +88,28 @@ type StreamMemory(remembered: int) =
                 | _ -> ()
             | None -> ())
 
-    let register (stream: OpeningStream) =
+    /// Register a stream by what closes it. `before` is the count of closes when its request was begun.
+    let register (before: int64) (key: string option) (close: unit -> unit) =
         lock gate (fun () ->
-            match stream.Key with
-            | Some key when isClosedSince stream.ClosesBefore key -> StreamRegistration.Refused
-            | key ->
+            match key with
+            | Some key when isClosedSince before key -> StreamRegistration.Refused
+            | _ ->
                 let name = obj ()
                 count <- count + 1
 
                 key
                 |> Option.iter (fun key ->
                     match byKey.TryGetValue key with
-                    | true, streams -> streams.Add(name, stream)
-                    | _ -> byKey.Add(key, Dictionary [ KeyValuePair(name, stream) ]))
+                    | true, streams -> streams.Add(name, close)
+                    | _ -> byKey.Add(key, Dictionary [ KeyValuePair(name, close) ]))
 
                 StreamRegistration.Registered(takeOff key name))
 
-    let close (key: string) =
+    /// How many streams are open, those with no key among them.
+    member _.Count = lock gate (fun () -> count)
+
+    /// Close every stream under a key. Keys are compared exactly.
+    member _.Close(key: string) : unit =
         let streams =
             lock gate (fun () ->
                 closes <- closes + 1L
@@ -113,14 +127,15 @@ type StreamMemory(remembered: int) =
                 | true, streams -> List.ofSeq streams.Values
                 | _ -> [])
 
-        for stream in streams do
-            stream.Close()
+        for close in streams do
+            close ()
 
-    /// How many streams are open, those with no key among them.
-    member _.Count = lock gate (fun () -> count)
-
-    member _.Register: StreamRegister = {
-        ClosesSoFar = fun () -> lock gate (fun () -> closes)
-        Register = fun stream -> async { return register stream }
-        Close = fun key -> async { return close key }
+    /// The register for the adapter's options, in which a stream is closed by this key of its request and of whom it was
+    /// identified as. One with no key is closed by none. The key decides nothing about access.
+    member _.KeyedBy(key: RequestHead -> 'principal option -> string option) : StreamRegister<'principal> = {
+        Begin =
+            fun head -> async {
+                let before = lock gate (fun () -> closes)
+                return fun stream -> async { return register before (key head stream.Principal) stream.Close }
+            }
     }

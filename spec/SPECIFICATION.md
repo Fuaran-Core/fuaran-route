@@ -758,22 +758,30 @@ application is told of no failure.
 
 ### 13.5 The register of pushed responses
 
-A pushed response is registered before anything of it is written, and taken off when it has ended. **A host names the key** it
-is registered under, from the request's head and the principal that identify answered, or names none. The key is no part of
-the decision: the request has been admitted. Closing a key closes every stream under it.
+A pushed response is registered before anything of it is written, and taken off when it has ended. **A register is one value: it
+keeps the streams and knows what each is closed by.** A host cannot give the one without the other, and one whose streams
+nothing closes says so. A register is asked twice:
+
+1. It **begins** each request just before identify is asked, with the head.
+2. It **registers** the stream, where the request is answered with one, with the principal that identify answered and what ends
+   the stream. It answers what takes the stream off, or **refuses** it.
+
+What a stream is closed by is no part of the decision: the request has been admitted.
 
 - **A closed stream** is ended as one whose function raised: its client is told that the body did not end. A push that waits
   is ended, and it and every later one answers that the client has gone. That holds from the close on, with no piece between
   that is answered otherwise, since it is the adapter that closes and not the server that finds out (section 13.4). The
   function that pushes is told at its next push and not before.
-- **A key can be closed between identify and the registration.** The register is given how many closes there had been just
-  before identify was asked, and can **refuse** the stream. Then nothing of the response is written, not even a status, and
+- **What closes a stream can have closed between identify and the registration**, as where a session ends. The register then
+  refuses the stream. One that can look the session up does so once the stream is registered. One that cannot notes at the first
+  step what has been closed until then. Where a stream is refused, nothing of the response is written, not even a status, and
   the connection is ended. The function that pushes is not run (section 12.3). It is not run either where the stream is
   closed, or the client goes, after the registration and before the status and the headers were sent.
-- The register in memory keeps the last keys that were closed, as many as it was told to. It refuses a stream whose key was
+- The register in memory closes by a **key**, which the host makes from the head and the principal, or none. Closing a key
+  closes every stream under it. It keeps the last keys that were closed, as many as it was told to. It refuses a stream whose key was
   closed since its caller was identified, and also one with a key where it no longer knows. It holds the streams of
   one process.
-- Where naming the key or registering the stream raises, the request is answered as a failure.
+- Where either step raises, or making the key does, the request is answered as a failure.
 
 ### 13.6 The start
 
@@ -933,8 +941,8 @@ moved**.
 
 ## 16. Callers read from sessions
 
-`Fuaran.Route.Identity` is an optional package. It fills the identify stage (section 9), the register of pushed responses and
-the key each is registered under (section 13.5) from the sessions of `Fuaran.Identity` and `Fuaran.Identity.AspNetCore`, seen at
+`Fuaran.Route.Identity` is an optional package. It fills the identify stage (section 9) and the register of pushed responses
+(section 13.5) from the sessions of `Fuaran.Identity` and `Fuaran.Identity.AspNetCore`, seen at
 their version 0.1.0. What is said here holds on Kestrel, over HTTP/1.1 and over HTTP/2 without TLS. A host in another language,
 or with other sessions, that wants the same does what this section says with its own. The corpus has no vectors for it: they
 would be vectors of a session store.
@@ -974,8 +982,8 @@ pushed response all do it. **It changes no verdict.**
 
 ### 16.3 The streams of a session
 
-A pushed response of a caller who is signed in is registered under the identifier of the session, and any other under no key.
-**That identifier is the session's credential.** A principal that came from elsewhere, where a host wraps the stage, has no key.
+A pushed response of a caller who is signed in is registered under the session, and any other under nothing. So is one of a
+principal that came from elsewhere, where a host wraps the stage.
 
 The order is: **register, and then look the session up.** Where it has ended the response is taken off and refused, which a
 client sees as section 13.5 says. Where the store raises it is taken off and the request fails. The other order would leave open
@@ -986,7 +994,7 @@ These end every stream of a session, and no other session's:
 - a sign-out, a revocation by its identifier, and the sign-in that replaces it, at once, where this process does them;
 - its expiry, and its end in another process where that was not undone (section 16.6), at the next **sweep**.
 
-A stream under no key is ended by none of them. One that a visitor opened stays open as nobody's when the visitor signs in.
+A stream under no session is ended by none of them. One that a visitor opened stays open as nobody's when the visitor signs in.
 
 ### 16.4 The sweep
 
@@ -1003,6 +1011,9 @@ sweep before is done, so one runs at a time. A sweep that raises is told to the 
 An application does not start where the sessions of `Fuaran.Identity` are registered more than once in it, or no longer are, or
 where the identity library refuses the options. Options with no store, and a wait that no timer can wait, are refused before
 that, where they are given.
+
+**Identify fails where the adapter was not given the register of the same sessions**, with a failure that says so, for every
+request. Served on, a sign-out would leave the streams of its session open.
 
 **There is no second table.** The identity library can hold rules of its own by path. They are not asked: who may reach a row
 is the row's requirement.

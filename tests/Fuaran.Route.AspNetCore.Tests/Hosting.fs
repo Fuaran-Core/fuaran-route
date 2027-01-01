@@ -6,7 +6,11 @@ module Fuaran.Route.AspNetCore.Tests.Hosting
 
 open System
 open System.Collections.Concurrent
+open System.IO
 open System.Net
+open System.Net.Http
+open System.Net.Sockets
+open System.Threading.Tasks
 open Expecto
 open Fuaran.Route
 open Fuaran.Route.AspNetCore
@@ -194,15 +198,16 @@ let tableOf (routes: Route list) : ServedSurface<string, string, string> =
 
 (* ---- the adapter ---- *)
 
-/// The key of a stream is the user's name.
-let optionsWith (streams: StreamRegister) : AdapterOptions<string> = {
+let optionsWith (streams: StreamRegister<string>) : AdapterOptions<string> = {
     Posture = Posture.Development
     Limits = ServerLimits.standard
     Streams = streams
-    StreamKey = fun _ user -> user
 }
 
-let options () : AdapterOptions<string> = optionsWith (StreamMemory 16).Register
+/// A stream is closed by the name of its user.
+let byUser (memory: StreamMemory) : StreamRegister<string> = memory.KeyedBy(fun _ user -> user)
+
+let options () : AdapterOptions<string> = optionsWith (byUser (StreamMemory 16))
 
 /// An application over HTTP/1.1 with nothing in it but the table.
 let mounted
@@ -211,6 +216,40 @@ let mounted
     (served: ServedSurface<string, string, string>)
     : Application =
     startWith HttpProtocols.Http1 ignore (Adapter.mount options host served)
+
+/// A client of HTTP/2 without TLS, which keeps no cookies of its own and calls `connects` for each connection it makes.
+let http2Client (connects: unit -> unit) : HttpClient =
+    new HttpClient(
+        new SocketsHttpHandler(
+            UseCookies = false,
+            ConnectCallback =
+                fun context token ->
+                    connects ()
+                    let socket = new Socket(SocketType.Stream, ProtocolType.Tcp)
+
+                    task {
+                        do! socket.ConnectAsync(context.DnsEndPoint, token)
+                        return new NetworkStream(socket, true) :> Stream
+                    }
+                    |> ValueTask<Stream>
+        )
+    )
+
+/// Ask over HTTP/2 with one header line beside the host, and answer once the head of the response has come.
+let askOverHttp2
+    (client: HttpClient)
+    (port: int)
+    (method: HttpMethod)
+    (target: string)
+    (name: string, content: string)
+    : HttpResponseMessage =
+    use message = new HttpRequestMessage(method, $"http://127.0.0.1:{port}{target}")
+
+    message.Version <- HttpVersion.Version20
+    message.VersionPolicy <- HttpVersionPolicy.RequestVersionExact
+    message.Headers.Host <- "app.example"
+    message.Headers.Add(name, content)
+    client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult()
 
 let private hostLine = "Host", "app.example"
 

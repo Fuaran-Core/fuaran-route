@@ -10,6 +10,7 @@ open Expecto
 open Fuaran.Identity
 open Fuaran.Identity.AspNetCore
 open Fuaran.Route
+open Fuaran.Route.AspNetCore
 open Fuaran.Route.AspNetCore.Tests
 open Fuaran.Route.AspNetCore.Tests.Hosting
 open Fuaran.Route.Identity
@@ -150,5 +151,20 @@ let tests =
                 Expect.throwsT<InvalidOperationException> work what
 
             raises "identify" (fun () -> Served.within (sessions.Identify head) |> ignore)
-            raises "the key" (fun () -> sessions.StreamKey head (Some "ann") |> ignore))
+            raises "the register" (fun () -> Served.within (sessions.Streams.Begin head) |> ignore))
+
+        testCase
+            "sessions whose streams are registered elsewhere identify nobody, and the application is told"
+            (fun () ->
+                // With the register and its key apart, a host that gave the one and left the other out served on, and a sign-out
+                // left the streams of its session open.
+                for other in [ byUser (StreamMemory 16); StreamRegister.closedByNothing ] do
+                    use site = new Site({ setup with Streams = fun _ -> other })
+                    let came = ask site "GET" "/public" [ cookie (site.SignIn "ann") ]
+                    Expect.equal (came.Status, setCookies came) (500, []) "no request is served"
+
+                    Expect.stringContains
+                        (next "failure" site.Handed.Failures).Message
+                        "`Streams`"
+                        "it says what is missing")
     ]

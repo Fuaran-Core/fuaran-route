@@ -76,14 +76,15 @@ A draft: neither tagged nor published. The first version.
 - The start: `Posture`, whose production has a `Front`; `ServerLimits` with `ServerLimits.standard`, and `Start.faults` over the `Surroundings`, which
   `Surroundings.ofApplication` reads. It answers every `StartFault`, which `StartRefusedException` holds. `Start.floor` is the
   oldest release it runs on.
-- The register of pushed responses: the port `StreamRegister`, which is given an `OpeningStream` and answers a
-  `StreamRegistration`, and `StreamMemory`, a register for one process.
+- The register of pushed responses: the port `StreamRegister`, which begins a request, is given an `OpeningStream` and answers a
+  `StreamRegistration`. `StreamMemory` is one for a single process, by `StreamMemory.KeyedBy`, and its `Close` closes a key.
+  `StreamRegister.closedByNothing` is for an application whose streams nothing closes.
 
 `Fuaran.Route.Identity`, which depends on `Fuaran.Route`, `Fuaran.Route.AspNetCore`, `Fuaran.Identity`,
 `Fuaran.Identity.AspNetCore`, `FSharp.Core` and the ASP.NET Core shared framework:
 
-- `Sessions.add`, over `SessionSettings` and the application's services, answers a `Sessions`: what fills `Stages.Identify`,
-  `AdapterOptions.Streams` and `AdapterOptions.StreamKey`.
+- `Sessions.add`, over `SessionSettings` and the application's services, answers a `Sessions`: what fills `Stages.Identify`
+  and `AdapterOptions.Streams`.
 
 `AdapterOptions`, `Subject` and, in what it does, the whole of `Fuaran.Identity.AspNetCore` are in its surface. A release of
 either identity package that breaks its contract breaks this one too. No other package here depends on them.

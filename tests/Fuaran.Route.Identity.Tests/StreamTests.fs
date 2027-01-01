@@ -193,7 +193,7 @@ let tests =
             untilNone site)
 
         testCase
-            "a stream of nobody, of a visitor's session or of a session that is not good is under no key"
+            "a stream of nobody, of a visitor's session or of a session that is not good is under no session"
             (fun () ->
                 use site = new Site(setup)
                 let visitor, ended = site.Visit(), site.SignIn "ann"

@@ -9,7 +9,6 @@ open System
 open System.Collections.Concurrent
 open System.IO
 open System.IO.Pipelines
-open System.Net
 open System.Net.Http
 open System.Net.Sockets
 open System.Threading
@@ -124,28 +123,34 @@ let private pushSeen (seen: Seen) (send: ReadOnlyMemory<byte> -> Async<bool>) : 
 }
 
 /// A register that notes what is registered with it, beside what `memory` does.
-let private noting (memory: StreamMemory) (opened: BlockingCollection<OpeningStream>) : StreamRegister = {
-    memory.Register with
-        Register =
-            fun stream ->
-                opened.Add stream
-                memory.Register.Register stream
+let private noting (memory: StreamMemory) (opened: BlockingCollection<OpeningStream<string>>) : StreamRegister<string> = {
+    Begin =
+        fun head -> async {
+            let! register = (byUser memory).Begin head
+
+            return
+                fun stream ->
+                    opened.Add stream
+                    register stream
+        }
 }
 
-let private close (memory: StreamMemory) (key: string) =
-    Served.within (memory.Register.Close key)
-
-let private opening (key: string option) (closesBefore: int64) (close: unit -> unit) : OpeningStream = {
-    Key = key
-    ClosesBefore = closesBefore
-    Close = close
+let private head: RequestHead = {
+    Method = "GET"
+    Target = "/a"
+    Headers = []
+    UnannouncedBody = false
 }
 
-/// Register a stream with a memory, and answer what takes it off, or none where it was refused.
-let private register (memory: StreamMemory) (stream: OpeningStream) : (unit -> unit) option =
-    match Served.within (memory.Register.Register stream) with
-    | StreamRegistration.Registered takeOff -> Some takeOff
-    | StreamRegistration.Refused -> None
+/// Begin a request with a memory. What is answered registers a stream by its key, and answers what takes it off, or none
+/// where it was refused.
+let private beginWith (memory: StreamMemory) : string option -> (unit -> unit) -> (unit -> unit) option =
+    let register = Served.within ((byUser memory).Begin head)
+
+    fun key close ->
+        match Served.within (register { Principal = key; Close = close }) with
+        | StreamRegistration.Registered takeOff -> Some takeOff
+        | StreamRegistration.Refused -> None
 
 /// As `mounted`, with something in front that says when a request's client is known to be gone, and when the adapter is
 /// done with a request.
@@ -167,34 +172,6 @@ let private watched
         |> ignore
 
         Adapter.mount options host served app)
-
-/// A client of HTTP/2 without TLS, which calls `connects` for each connection it makes.
-let private http2Client (connects: unit -> unit) =
-    new HttpClient(
-        new SocketsHttpHandler(
-            ConnectCallback =
-                fun context token ->
-                    connects ()
-                    let socket = new Socket(SocketType.Stream, ProtocolType.Tcp)
-
-                    task {
-                        do! socket.ConnectAsync(context.DnsEndPoint, token)
-                        return new NetworkStream(socket, true) :> Stream
-                    }
-                    |> ValueTask<Stream>
-        )
-    )
-
-/// Ask over HTTP/2 as the user `ann`, and answer once the head of the response has come.
-let private askOverHttp2 (client: HttpClient) (port: int) (target: string) : HttpResponseMessage =
-    use message =
-        new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{port}{target}")
-
-    message.Version <- HttpVersion.Version20
-    message.VersionPolicy <- HttpVersionPolicy.RequestVersionExact
-    message.Headers.Host <- "app.example"
-    message.Headers.Add("X-User", "ann")
-    client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult()
 
 let tests =
     testList "Adapter.Streams" [
@@ -315,7 +292,7 @@ let tests =
 
             let running =
                 mounted
-                    (optionsWith memory.Register)
+                    (optionsWith (byUser memory))
                     (hostOf handed)
                     (tableOf [ answering "/a" (pushing (Served.bytesOf "piece") first ended) ])
 
@@ -355,7 +332,7 @@ let tests =
                 })
 
             let running =
-                mounted (optionsWith memory.Register) (hostOf handed) (tableOf [ answering "/a" response ])
+                mounted (optionsWith (byUser memory)) (hostOf handed) (tableOf [ answering "/a" response ])
 
             use connection = new Connection(running.Port)
             connection.Send(get "/a")
@@ -385,7 +362,7 @@ let tests =
             let table =
                 tableOf [ answering "/large" (pushing large first ended); answering "/other" other ]
 
-            use running = mounted (optionsWith memory.Register) (hostOf (Handed())) table
+            use running = mounted (optionsWith (byUser memory)) (hostOf (Handed())) table
 
             let openAs (user: string) (target: string) =
                 let connection = new Connection(running.Port)
@@ -397,7 +374,7 @@ let tests =
             use ann2 = openAs "ann" "/large"
             use bob = openAs "bob" "/other"
             Expect.equal memory.Count 3 "three are open"
-            close memory "ann"
+            memory.Close "ann"
             next "end" ended
             next "end" ended
 
@@ -427,14 +404,14 @@ let tests =
                 tableOf [
                     // The caller is identified, and signs out before the response is opened.
                     route "/late" (fun _ _ -> async {
-                        do! memory.Register.Close "ann"
+                        memory.Close "ann"
                         return answer
                     })
                     answering "/again" answer
                 ]
 
             use running =
-                watched ended isGone (optionsWith memory.Register) (hostOf (Handed())) table
+                watched ended isGone (optionsWith (byUser memory)) (hostOf (Handed())) table
 
             /// What came, once the adapter is done with the request: a function it runs has then run.
             let ask (user: string) (target: string) =
@@ -464,15 +441,17 @@ let tests =
 
             /// Ask for a stream whose register does `opening` before it answers that the stream is registered, while the
             /// client does `client`.
-            let ask (why: string) (opening: OpeningStream -> Async<unit>) (client: Connection -> unit) =
+            let ask (why: string) (opening: OpeningStream<string> -> Async<unit>) (client: Connection -> unit) =
                 let options =
                     optionsWith {
-                        (StreamMemory 16).Register with
-                            Register =
-                                fun stream -> async {
-                                    do! opening stream
-                                    return StreamRegistration.Registered(fun () -> takenOff <- takenOff + 1)
-                                }
+                        Begin =
+                            fun _ -> async {
+                                return
+                                    fun stream -> async {
+                                        do! opening stream
+                                        return StreamRegistration.Registered(fun () -> takenOff <- takenOff + 1)
+                                    }
+                            }
                     }
 
                 use running = watched ended isGone options (hostOf handed) table
@@ -500,18 +479,18 @@ let tests =
             Expect.equal handed.Failures.Count 0 "and neither is a failure")
 
         testCase "a stream is registered under the key of the caller that was identified, or under none" (fun () ->
-            let opened = new BlockingCollection<OpeningStream>()
             let asked = new BlockingCollection<string * string option>()
             let handed = Handed()
+            let memory = StreamMemory 16
+            use isClosed = new SemaphoreSlim(0)
             let mutable identified = 0
 
-            let options = {
-                optionsWith (noting (StreamMemory 16) opened) with
-                    StreamKey =
-                        fun head user ->
-                            asked.Add((head.Target, user))
-                            user |> Option.map (fun user -> "session of " + user)
-            }
+            let options =
+                optionsWith (
+                    memory.KeyedBy(fun head user ->
+                        asked.Add((head.Target, user))
+                        user |> Option.map (fun user -> "session of " + user))
+                )
 
             let host = hostOf handed
 
@@ -526,8 +505,15 @@ let tests =
                     }
             }
 
-            use running =
-                mounted options host (tableOf [ answering "/a" (pushed (fun _ -> async.Return())) ])
+            let response =
+                pushed (fun send -> async {
+                    let! _ = send (Served.bytesOf "one")
+                    do! isClosed.WaitAsync() |> Async.AwaitTask
+                    let! _ = send (Served.bytesOf "two")
+                    ()
+                })
+
+            use running = mounted options host (tableOf [ answering "/a" response ])
 
             for headers, user in
                 [
@@ -536,11 +522,45 @@ let tests =
                     // A credential that is not good is nobody's on a public row.
                     [ "X-User", "bad" ], None
                 ] do
-                exchange running.Port (request "GET" "/a?q" headers) |> ignore
+                use connection = new Connection(running.Port)
+                connection.Send(request "GET" "/a?q" headers)
+                Expect.equal (connection.ReadHead() |> Option.map fst) (Some 200) "the head"
+                Expect.equal (connection.ReadChunk()) (Some "one") "it is open"
                 Expect.equal (asked.Take()) ("/a?q", user) "the host names the key from the request and the principal"
-                Expect.equal (opened.Take()).Key (user |> Option.map (fun user -> "session of " + user)) "the key"
+                memory.Close "session of ann"
+                isClosed.Release() |> ignore
+
+                Expect.equal
+                    (connection.ReadChunk())
+                    (if user.IsSome then None else Some "two")
+                    "the key closes the streams that are under it"
 
             Expect.equal identified 3 "the caller of each is looked up once")
+
+        testCase "a stream that nothing closes is one whose host said so" (fun () ->
+            let memory = StreamMemory 16
+            use isRead = new SemaphoreSlim(0)
+
+            let response =
+                pushed (fun send -> async {
+                    let! _ = send (Served.bytesOf "one")
+                    do! isRead.WaitAsync() |> Async.AwaitTask
+                    memory.Close "ann"
+                    let! _ = send (Served.bytesOf "two")
+                    ()
+                })
+
+            // With the register and its key apart, a host that gave the one and left the other out had the second of these.
+            for streams, comes in [ byUser memory, None; StreamRegister.closedByNothing, Some "two" ] do
+                use running =
+                    mounted (optionsWith streams) (hostOf (Handed())) (tableOf [ answering "/a" response ])
+
+                use connection = new Connection(running.Port)
+                connection.Send(request "GET" "/a" [ "X-User", "ann" ])
+                Expect.equal (connection.ReadHead() |> Option.map fst) (Some 200) "the head"
+                Expect.equal (connection.ReadChunk()) (Some "one") "it is open"
+                isRead.Release() |> ignore
+                Expect.equal (connection.ReadChunk()) comes "what comes after the close")
 
         testCase "a register or a key that fails makes the request a failure, and nothing is pushed" (fun () ->
             let handed = Handed()
@@ -548,23 +568,22 @@ let tests =
 
             let table = tableOf [ answering "/a" (pushed (fun _ -> async { isRun <- true })) ]
 
-            let failing: AdapterOptions<string> list = [
-                optionsWith {
-                    (StreamMemory 16).Register with
-                        Register = fun _ -> async { return failwith "failed" }
-                }
-                optionsWith {
-                    (StreamMemory 16).Register with
-                        ClosesSoFar = fun () -> failwith "failed"
+            let failing: StreamRegister<string> list = [
+                { Begin = fun _ -> failwith "failed" }
+                {
+                    Begin = fun _ -> async { return failwith "failed" }
                 }
                 {
-                    options () with
-                        StreamKey = fun _ _ -> failwith "failed"
+                    Begin = fun _ -> async { return fun _ -> failwith "failed" }
                 }
+                {
+                    Begin = fun _ -> async { return fun _ -> async { return failwith "failed" } }
+                }
+                (StreamMemory 16).KeyedBy(fun _ _ -> failwith "failed")
             ]
 
-            for options in failing do
-                use running = mounted options (hostOf handed) table
+            for streams in failing do
+                use running = mounted (optionsWith streams) (hostOf handed) table
                 let came = (exchange running.Port (get "/a")).Value
                 Expect.equal (came.Status, came.Body) (500, "") "the library's failure"
                 Expect.equal (next "failure" handed.Failures).Message "failed" "the application is told"
@@ -572,7 +591,7 @@ let tests =
             Expect.isFalse isRun "the function is not called")
 
         testCase "a stream that is closed after its end closes no other request" (fun () ->
-            let opened = new BlockingCollection<OpeningStream>()
+            let opened = new BlockingCollection<OpeningStream<string>>()
 
             let table =
                 tableOf [
@@ -613,7 +632,7 @@ let tests =
 
                 use client = http2Client ignore
                 // The status and the headers come before any piece is pushed.
-                use came = askOverHttp2 client running.Port "/a"
+                use came = askOverHttp2 client running.Port HttpMethod.Get "/a" ("X-User", "ann")
                 use body = new StreamReader(came.Content.ReadAsStream())
                 let text = Array.zeroCreate<char> 3
 
@@ -645,17 +664,18 @@ let tests =
                 startWith
                     HttpProtocols.Http2
                     ignore
-                    (Adapter.mount (optionsWith memory.Register) (hostOf (Handed())) table)
+                    (Adapter.mount (optionsWith (byUser memory)) (hostOf (Handed())) table)
 
             let mutable connections = 0
 
             use client = http2Client (fun () -> Interlocked.Increment &connections |> ignore)
 
-            let ask = askOverHttp2 client running.Port
+            let ask target =
+                askOverHttp2 client running.Port HttpMethod.Get target ("X-User", "ann")
 
             use came = ask "/large"
             Expect.isTrue (next "push" pushes) "a piece is pushed"
-            close memory "ann"
+            memory.Close "ann"
             Expect.isFalse (next "push" pushes) "the push that waits is ended"
 
             Expect.throws
@@ -673,21 +693,22 @@ let tests =
 
         testCase "a memory that no longer knows which keys were closed refuses a stream with a key" (fun () ->
             let memory = StreamMemory 2
-            let before = memory.Register.ClosesSoFar()
+            let first = beginWith memory
 
-            let isLetIn key since =
-                (register memory (opening key since ignore)).IsSome
+            let isLetIn register key =
+                (register key ignore: (unit -> unit) option).IsSome
 
-            close memory "a"
-            Expect.isFalse (isLetIn (Some "a") before) "closed since"
-            Expect.isTrue (isLetIn (Some "b") before) "not closed"
-            Expect.isTrue (isLetIn (Some "a") (memory.Register.ClosesSoFar())) "closed before, and used again"
-            close memory "c"
-            close memory "d"
-            Expect.isFalse (isLetIn (Some "a") before) "it no longer knows that `a` was closed"
-            Expect.isFalse (isLetIn (Some "b") before) "so it cannot tell of `b` either"
-            Expect.isTrue (isLetIn None before) "a stream with no key is closed by none"
-            Expect.isTrue (isLetIn (Some "b") (before + 1L)) "of what came after the last it forgot, it can tell"
+            memory.Close "a"
+            let second = beginWith memory
+            Expect.isFalse (isLetIn first (Some "a")) "closed since"
+            Expect.isTrue (isLetIn first (Some "b")) "not closed"
+            Expect.isTrue (isLetIn second (Some "a")) "closed before, and used again"
+            memory.Close "c"
+            memory.Close "d"
+            Expect.isFalse (isLetIn first (Some "a")) "it no longer knows that `a` was closed"
+            Expect.isFalse (isLetIn first (Some "b")) "so it cannot tell of `b` either"
+            Expect.isTrue (isLetIn first None) "a stream with no key is closed by none"
+            Expect.isTrue (isLetIn second (Some "b")) "of what came after the last it forgot, it can tell"
             Expect.throwsT<ArgumentOutOfRangeException> (fun () -> StreamMemory -1 |> ignore) "no fewer than none")
 
         testCase "a memory keeps its count and its keys while many threads use it" (fun () ->
@@ -702,13 +723,10 @@ let tests =
                     let key = $"key {i % 50}"
                     let isClosed = ref false
 
-                    let stream =
-                        opening (Some key) (memory.Register.ClosesSoFar()) (fun () -> isClosed.Value <- true)
-
-                    match register memory stream with
+                    match beginWith memory (Some key) (fun () -> isClosed.Value <- true) with
                     | None -> Interlocked.Increment &closed |> ignore
                     | Some takeOff ->
-                        close memory key
+                        memory.Close key
 
                         // It was on the register, so the close that followed reached it.
                         if not isClosed.Value then
@@ -722,9 +740,7 @@ let tests =
             Expect.equal memory.Count 0 "every stream is off"
             Expect.isLessThan closed 2000 "and most were let in"
 
-            let ofOneKey = [
-                for _ in 1..3 -> (register memory (opening (Some "k") Int64.MaxValue ignore)).Value
-            ]
+            let ofOneKey = [ for _ in 1..3 -> (beginWith memory (Some "k") ignore).Value ]
 
             ofOneKey.Head()
             Expect.equal memory.Count 2 "one is taken off, and the others of its key stay")

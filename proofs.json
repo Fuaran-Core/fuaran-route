@@ -800,7 +800,7 @@
     {
       "id": "route-adapter-streams",
       "level": "tested",
-      "statement": "A pushed piece is flushed before its push answers, so a client that does not read holds the function that pushes. A push that begins after the server has said that the client is gone, or after the stream was closed by its key, answers false, and so does one that waits when its stream is closed. A stream that raises or is closed is cut off and not ended. A stream whose key was closed while its request was served is not opened. The function that pushes is not run where its stream was refused, or ended before its response was begun. None is left on the register after its end.",
+      "statement": "A pushed piece is flushed before its push answers, so a client that does not read holds the function that pushes. A push that begins after the server has said that the client is gone, or after the stream was closed by its key, answers false, and so does one that waits when its stream is closed. A stream that raises or is closed is cut off and not ended. A stream whose key was closed while its request was served is not opened. The function that pushes is not run where its stream was refused, or ended before its response was begun. None is left on the register after its end. What a stream is closed by is the register's own, made from the request and whom it was identified as.",
       "boundary": "A flush hands bytes to the operating system: that a client has read them is not told. The server says that a client is gone some time after it went, and a push before that answers true, one that waited until the server gave the client up among them. Over HTTP/2 it is seen that each piece comes, that an empty one ends nothing and that a stream can be closed; the rest is over HTTP/1.1. The function that pushes learns that its stream was closed at its next push. The register in memory is of one process.",
       "evidence": {
         "family": "Adapter.Streams",
@@ -814,6 +814,7 @@
           "a stream whose key was closed while its request was served is not opened and not run",
           "a function that pushes is not run where its stream ends before the response is begun",
           "a stream is registered under the key of the caller that was identified, or under none",
+          "a stream that nothing closes is one whose host said so",
           "a register or a key that fails makes the request a failure, and nothing is pushed",
           "a stream that is closed after its end closes no other request",
           "over HTTP/2 each piece is with the client before the next is pushed, and an empty one ends nothing",
@@ -989,7 +990,7 @@
     {
       "id": "route-identity-streams",
       "level": "tested",
-      "statement": "A sign-out, a revocation, a sign-in that replaces a session, and its expiry at a sweep each close the open streams of that session and no others, and a piece that is pushed afterwards reaches nobody. A session that ended after its caller was identified opens no stream. The stream is on the register before its session is looked up. Where the look-up raises, the request fails and nothing stays registered. Streams of nobody, of a visitor and of a session that is not good are under no key. The package sweeps by itself, one sweep at a time, until the application stops; one that raises is told and the next one runs; and a session with an open stream is counted as used.",
+      "statement": "A sign-out, a revocation, a sign-in that replaces a session, and its expiry at a sweep each close the open streams of that session and no others, and a piece that is pushed afterwards reaches nobody. A session that ended after its caller was identified opens no stream. The stream is on the register before its session is looked up. Where the look-up raises, the request fails and nothing stays registered. Streams of nobody, of a visitor and of a session that is not good are under no session. The package sweeps by itself, one sweep at a time, until the application stops; one that raises is told and the next one runs; and a session with an open stream is counted as used.",
       "boundary": "One process, and a clock that the test moves. What another process ended was not tried. Over HTTP/2 a sign-out was tried.",
       "evidence": {
         "family": "Sessions.Streams",
@@ -1001,7 +1002,7 @@
           "a stream is on the register while its session is looked up",
           "a look-up that raises makes the request a failure, and leaves no stream registered",
           "a stream that has ended is off the register",
-          "a stream of nobody, of a visitor's session or of a session that is not good is under no key",
+          "a stream of nobody, of a visitor's session or of a session that is not good is under no session",
           "the sweep that the package runs closes the streams of a session that has expired, and no other's",
           "a sweep counts a session with an open stream as used",
           "a sweep that fails is told, and the next one closes what has expired",
@@ -1013,7 +1014,7 @@
     {
       "id": "route-identity-start",
       "level": "tested",
-      "statement": "An application does not start where its sessions are registered twice or not at all, or where the identity library refuses the options. Options with no store, and a wait between two sweeps that no timer can wait, are refused where they are given. The identity options' own rules by path neither refuse nor admit a request. Outside a request of its application, identify and the key raise.",
+      "statement": "An application does not start where its sessions are registered twice or not at all, or where the identity library refuses the options. Options with no store, and a wait between two sweeps that no timer can wait, are refused where they are given. The identity options' own rules by path neither refuse nor admit a request. Outside a request of its application, identify and the register raise. Where the adapter was given another register than that of the sessions, no request is served.",
       "boundary": "That the wait between two sweeps is below the idle limit is not checked, since the identity options do not say the unit of their clock.",
       "evidence": {
         "family": "Sessions.Start",
@@ -1022,7 +1023,8 @@
           "an application whose sessions are registered twice, or not at all, does not start",
           "options that the identity library refuses stop the start",
           "options with no store, and a wait that no timer can wait, are refused",
-          "outside a request of its application, the stages raise"
+          "outside a request of its application, the stages raise",
+          "sessions whose streams are registered elsewhere identify nobody, and the application is told"
         ],
         "host": "tests/Fuaran.Route.Identity.Tests/StartTests.fs"
       }

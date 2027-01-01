@@ -172,8 +172,7 @@ app
 |> Adapter.mount
     { Posture = Posture.Production Front.Proxy
       Limits = ServerLimits.standard
-      Streams = streams.Register
-      StreamKey = fun _ user -> user |> Option.map _.Session }   // what a pushed response is closed by
+      Streams = streams.KeyedBy(fun _ user -> user |> Option.map _.Session) }   // what closes a pushed response
     host
     served
 
@@ -191,9 +190,10 @@ An application that must not start raises `StartRefusedException` with every rea
 older than 10.0.16, no trusted proxy where there is a proxy, forwarded headers where there is none, or a limit of the server
 below what the head rules allow.
 
-`streams.Register.Close session` ends every pushed response of a session. A stream whose session was closed while its request
-was on its way is not opened. A function that pushes is run only once its response has been begun, so it opens what it needs
-itself: what a handler left open for it would stay open where it is not run.
+`streams.Close session` ends every pushed response of a session. A stream whose session was closed while its request was on its
+way is not opened. An application whose streams nothing closes says `StreamRegister.closedByNothing`. A function that pushes is
+run only once its response has been begun, so it opens what it needs itself: what a handler left open for it would stay open
+where it is not run.
 
 ## Signed in by a session
 
@@ -223,8 +223,7 @@ app
 |> Adapter.mount
     { Posture = Posture.Production Front.Proxy
       Limits = ServerLimits.standard
-      Streams = sessions.Streams
-      StreamKey = sessions.StreamKey }
+      Streams = sessions.Streams }
     { host with Stages = { stages with Identify = sessions.Identify } }
     (bind app)                                                   // the table with its handlers, two of which are below
 ```
@@ -275,10 +274,9 @@ let signOut app : RowHandler<_, _, _> =
 ```
 
 - Each is a row that takes POST, so that the cross-site check is made. `IsCrossSite` is the application's.
-- **The key of a stream is the session's credential.** It belongs in no log.
 - An `Authorization` line is not read. An application that takes one too wraps `Identify`, and asks `sessions.Identify` where
   there is no such line.
-- A stream that a visitor opened is under no key, and stays open as nobody's when the visitor signs in. The page opens it
+- A stream that a visitor opened is under no session, and stays open as nobody's when the visitor signs in. The page opens it
   again after a sign-in.
 - A sign-in ends the session it replaces, a visitor's too. A request that the same browser sent just before it, with a cookie
   that was good then, can be read just after it. The answer to that request clears the new cookie, and the user signs in again.
