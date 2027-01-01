@@ -5,7 +5,7 @@ that a host in any language can implement it. `corpus/` holds the vectors an imp
 
 Sections 1 to 7 are the table and its answer. Sections 8 to 10 are the **decision**: a request is served, waits for
 approval, or is refused. Section 11 is the **replay record**, with which a call that is sent again runs once. Section 12
-is **serving**: what a server hands over, and what it is answered.
+is **serving**: what a server hands over, and what it is answered. Section 16 is how callers are read from **sessions**.
 
 ## 1. Text
 
@@ -363,7 +363,7 @@ none after a refusal:
   (section 11).
 - On a public row, what serves the request cannot tell a credential that was not good from none, since the caller is
   anonymous either way. A host that wants to act on a bad credential there, for example to clear the cookie of a
-  session that has ended, notes it in its own identify stage.
+  session that has ended, notes it in its own identify stage. Section 16 is such a stage.
 - Stage 4 is asked with the scope stage 3 answered. Nothing later sees another.
 - A request that **needs approval is counted by stage 5 first**. The verdict is that approval is needed only where the
   caller is within the limit.
@@ -930,3 +930,81 @@ moved**.
   the system's clock has. A disposed timer cannot be set again.
 - What a timer raises is raised by the move, and the clock stands at the time of that timer. The others still wait.
 - A timer can move the clock itself. The move that ran it then never takes the clock back.
+
+## 16. Callers read from sessions
+
+`Fuaran.Route.Identity` is an optional package. It fills the identify stage (section 9), the register of pushed responses and
+the key each is registered under (section 13.5) from the sessions of `Fuaran.Identity` and `Fuaran.Identity.AspNetCore`, seen at
+their version 0.1.0. What is said here holds on Kestrel, over HTTP/1.1 and over HTTP/2 without TLS. A host in another language,
+or with other sessions, that wants the same does what this section says with its own. The corpus has no vectors for it: they
+would be vectors of a session store.
+
+### 16.1 Identify
+
+A session is presented in the cookie that the identity options name. The request's `Cookie` lines are read, and no other line.
+
+| What is presented | Identify answers | The cookie |
+|---|---|---|
+| a session that somebody signed in to | the principal the application makes of its subject | is left |
+| a visitor's session, which nobody signed in to | anonymous | is left |
+| no cookie of that name | anonymous | |
+| a session that is revoked, has expired, was idle too long or is not known, or a content that is no session's identifier | not good | is cleared |
+| any of these, where the store raises | nothing: the stage fails (section 12.5) | is left |
+
+- Where several cookies have the name, in one line or in several, **the last counts**, and the others are not looked at.
+- An `Authorization` line is not read. A request that has one and no session is anonymous.
+- **The stage is given no part of the server's request but its head**, and holds none. A server may use what stands for a
+  request again for the next one on its connection, and a stage whose row's time is over can still be running then.
+
+### 16.2 The cookie
+
+The response to a request whose session is not good clears the cookie, with the name, the path and the attributes it was set
+with. That does not depend on the row or on the status: a public row that serves the request, a refusal, a failure and a
+pushed response all do it. **It changes no verdict.**
+
+- A response that has a `Set-Cookie` line of that name already, as one that signs in or out has, is left as it is.
+- A response that clears the cookie says `Cache-Control: no-store`, and nothing else a handler gave in that line. Kept by a
+  cache that several people share, it would clear the cookie of each. A line that is meant for one cache alone is left.
+- A clearing names the cookie and not its content. Where a browser has been given a new session since it sent the request,
+  the answer clears that one. The new session is still in the store, and its user signs in again.
+
+### 16.3 The streams of a session
+
+A pushed response of a caller who is signed in is registered under the identifier of the session, and any other under no key.
+**That identifier is the session's credential.** A principal that came from elsewhere, where a host wraps the stage, has no key.
+
+The order is: **register, and then look the session up.** Where it has ended the response is taken off and refused, which a
+client sees as section 13.5 says. Where the store raises it is taken off and the request fails. The other order would leave open
+a stream whose session ended between the two.
+
+These end every stream of a session, and no other session's:
+
+- a sign-out, a revocation by its identifier, and the sign-in that replaces it, at once, where this process does them;
+- its expiry, its being idle, and what another process did, at the next **sweep**.
+
+A stream under no key is ended by none of them. One that a visitor opened stays open as nobody's when the visitor signs in.
+
+### 16.4 The sweep
+
+The package sweeps for as long as the application runs, and a host says how long it waits between two. The wait begins when the
+sweep before is done, so one runs at a time. A sweep that raises is told to the host, and the next one runs.
+
+- **A session with an open stream is counted as used at each sweep**, so it does not become idle while it is watched. It still
+  expires. The wait must be well below the idle limit: a request that comes later than that limit after the last sweep finds
+  its session idle, though a stream of it is open.
+- A stream can stay open after its session has expired for as long as the wait and a sweep take.
+
+### 16.5 The start
+
+An application does not start where the sessions of `Fuaran.Identity` are registered more than once in it, or no longer are, or
+where the identity library refuses the options. Options with no store, and a wait that no timer can wait, are refused before
+that, where they are given.
+
+**There is no second table.** The identity library can hold rules of its own by path. They are not asked: who may reach a row
+is the row's requirement.
+
+### 16.6 What this does not do
+
+- It signs nobody in or out. A host's handlers do, and give the lines that the identity library sets on a response of its own.
+- It begins no visitor's session.
+- It compares the wait between two sweeps with no limit of the identity options, since those are in the unit of their own clock.

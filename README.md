@@ -99,8 +99,8 @@ step makes one, so a handler cannot be called for a request that nobody decided.
 
 A bad credential, such as a session that has ended, is refused by a row that needs somebody. A public row serves the
 request as an anonymous caller's, so the sign-in page still opens. The handler there cannot tell a bad credential
-from none. A host that wants to act on one, for example to clear the cookie of a session that has ended, notes it in
-its own `Identify`.
+from none. A host that wants to act on one notes it in its own `Identify`. `Fuaran.Route.Identity`, below, clears the
+cookie of a session that has ended in this way.
 
 A captured value is the path's own text and is not decoded. The specification says what it may still hold.
 
@@ -195,9 +195,99 @@ below what the head rules allow.
 was on its way is not opened. A function that pushes is run only once its response has been begun, so it opens what it needs
 itself: what a handler left open for it would stay open where it is not run.
 
+## Signed in by a session
+
+A third package, `Fuaran.Route.Identity`, fills the identify stage and the register of streams from the sessions of
+`Fuaran.Identity`. Nobody else needs it, and the other packages do not know of it.
+
+```fsharp
+open Fuaran.Identity
+open Fuaran.Identity.AspNetCore
+open Fuaran.Route.Identity
+
+let sessions =
+    builder.Services
+    |> Sessions.add
+        { Identity =
+            { AdapterConfig.defaults with
+                Store = Some sessionStore
+                SignIn = Some { Issuer = "https://app.example"; CallbackPath = "/signed-in" } }
+          Principal = fun subject -> subject.Id
+          SweepEvery = TimeSpan.FromMinutes 1.                   // well below the idle limit
+          Failed = fun error -> log.WriteError error             // what a sweep raised
+          Time = TimeProvider.System }
+
+let app = builder.Build()
+
+app
+|> Adapter.mount
+    { Posture = Posture.Production Front.Proxy
+      Limits = ServerLimits.standard
+      Streams = sessions.Streams
+      StreamKey = sessions.StreamKey }
+    { host with Stages = { stages with Identify = sessions.Identify } }
+    (bind app)                                                   // the table with its handlers, two of which are below
+```
+
+- A session that somebody signed in to is its principal's. A visitor's session and no session are anonymous. Any other is a
+  bad credential, and the response clears its cookie, whatever it answers.
+- Whatever ends a session closes its streams: a sign-out, a revocation, the sign-in that replaces it, or its time. The package
+  runs the sweep that the last needs.
+- The options of `Fuaran.Identity` are given here and nowhere else. An application that also calls
+  `AddFuaranIdentitySessions` does not start. `UseFuaranIdentitySessions` is not called: the table says who may reach what,
+  and the path rules of those options have no effect.
+
+Two handlers are the application's: one signs in whoever its sign-in page has verified, and one signs out. The identity
+library reads and sets a cookie on an `HttpContext`. A handler has none, and is given one made for the purpose:
+
+```fsharp
+/// Let the identity library act on the session of a request, and answer the lines that set or clear its cookie.
+let onSession (app: WebApplication) (act: HttpContext -> Task) (admission: Admission<_, _, _>) = async {
+    let context = DefaultHttpContext(RequestServices = app.Services)
+
+    context.Request.Headers.Cookie <-
+        StringValues [|
+            for line in admission.Matched.Request.Headers do
+                if line.Field.Equals("Cookie", StringComparison.OrdinalIgnoreCase) then line.Content |]
+
+    do! act context |> Async.AwaitTask
+    return [ for line in context.Response.Headers.SetCookie -> { Field = "Set-Cookie"; Content = line } ]
+}
+
+let goTo path cookies =
+    { Status = 303; Headers = { Field = "Location"; Content = path } :: cookies; Body = ResponseBody.Whole ReadOnlyMemory.Empty }
+
+let signIn app : RowHandler<_, _, _> =
+    fun admission body -> async {
+        match! verify body with                                  // a `Subject`, once the application is sure of it
+        | None -> return goTo "/sign-in" []
+        | Some subject ->
+            let act context = SessionAdapter.signIn subject (SessionMethod.Custom "password") context :> Task
+            let! cookies = onSession app act admission
+            return goTo "/" cookies
+    }
+
+let signOut app : RowHandler<_, _, _> =
+    fun admission _ -> async {
+        let! cookies = onSession app SessionAdapter.signOut admission
+        return goTo "/" cookies
+    }
+```
+
+- Each is a row that takes POST, so that the cross-site check is made. `IsCrossSite` is the application's.
+- **The key of a stream is the session's credential.** It belongs in no log.
+- An `Authorization` line is not read. An application that takes one too wraps `Identify`, and asks `sessions.Identify` where
+  there is no such line.
+- A stream that a visitor opened is under no key, and stays open as nobody's when the visitor signs in. The page opens it
+  again after a sign-in.
+- Where one tab signs in while a request of another is on its way with an old session's cookie, the answer to that request
+  clears the new cookie too. The user then signs in again.
+- A response that clears the cookie says `Cache-Control: no-store`, in the place of what the handler said. A header line that
+  is for one cache alone, such as `CDN-Cache-Control`, is left as the handler gave it.
+
 ## In a test
 
-A third package, `Fuaran.Route.Testing`, is **for tests**. It is a transport of `Fuaran.Transport` that serves a table in
+A fourth package, `Fuaran.Route.Testing`, is **for tests**. It is a transport of `Fuaran.Transport` that serves a table in
 process, with no socket and no port. A client library that is written against `IHttpTransport` then calls the same decision
 and the same handlers as a served request.
 
@@ -282,6 +372,9 @@ That the adapter hands over what the server received is tested over real sockets
 refused by the server before the library sees them, and the tests name each. The loopback is held to the serve function and,
 with the corpus, to Kestrel. It exercises no parser of a web server.
 
+That a session is read, and its streams are closed, as said above is tested over real sockets, with the identity library and a
+store in memory. What that library decides of a session is assumed.
+
 Of the replay record it is proved that, between two runs of one key, the first attempt abandoned or what it left has
 ended; that another call under the key is refused; that an attempt that was overtaken changes nothing; and that a
 reply given again is the one its run completed with. That a store's begin is atomic is assumed.
@@ -290,7 +383,8 @@ reply given again is the one its run completed with. That a store's begin is ato
 
 ## This version
 
-Which row answers a request, whether it may be served, the serving of it on Kestrel, and whether a call sent again runs.
+Which row answers a request, whether it may be served, the serving of it on Kestrel to callers with a session, and whether a
+call sent again runs.
 There is no replay store that outlives a process here yet. On another server an application builds the `ServerRequest`
 itself, gives the target as it was received, and writes the `Response`: `Response.isServersOwn`, `Response.hasBody` and
 `Response.contentLength` say which lines it drops, whether there is a body, and which length it says.

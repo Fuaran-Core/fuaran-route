@@ -1,7 +1,7 @@
 # Stability
 
-The version record of `Fuaran.Route`, `Fuaran.Route.AspNetCore` and `Fuaran.Route.Testing`, newest first. All ship at the one
-`<Version>` in `Directory.Build.props`, so a change to one moves all.
+The version record of `Fuaran.Route`, `Fuaran.Route.AspNetCore`, `Fuaran.Route.Identity` and `Fuaran.Route.Testing`, newest
+first. All ship at the one `<Version>` in `Directory.Build.props`, so a change to one moves all.
 
 ## How a change moves the version
 
@@ -23,6 +23,8 @@ of a replay record.
 - **A change to what the adapter hands over, to what stops an application from starting, to a default of a server limit, or to
   when a stream is closed or refused is breaking.** So is a higher floor for the runtime. What Kestrel refuses itself is
   Kestrel's, and can change with its version.
+- **A change to which sessions are somebody's, nobody's or refused, to when a session's cookie is cleared, to what ends its
+  streams, or to what stops an application with sessions from starting is breaking.**
 - **A change to what the loopback sends of a request, to what a client of it is answered, to how many pieces wait for a
   reader, or to when `ManualTime` runs a timer is breaking**: a test that passed can then fail.
 - **A new function or module** is additive.
@@ -76,6 +78,15 @@ A draft: neither tagged nor published. The first version.
   oldest release it runs on.
 - The register of pushed responses: the port `StreamRegister`, which is given an `OpeningStream` and answers a
   `StreamRegistration`, and `StreamMemory`, a register for one process.
+
+`Fuaran.Route.Identity`, which depends on `Fuaran.Route`, `Fuaran.Route.AspNetCore`, `Fuaran.Identity`,
+`Fuaran.Identity.AspNetCore`, `FSharp.Core` and the ASP.NET Core shared framework:
+
+- `Sessions.add`, over `SessionSettings` and the application's services, answers a `Sessions`: what fills `Stages.Identify`,
+  `AdapterOptions.Streams` and `AdapterOptions.StreamKey`.
+
+`AdapterOptions`, `Subject` and, in what it does, the whole of `Fuaran.Identity.AspNetCore` are in its surface. A release of
+either identity package that breaks its contract breaks this one too. No other package here depends on them.
 
 `Fuaran.Route.Testing`, which is for tests and depends on `Fuaran.Route`, `Fuaran.Transport` and `FSharp.Core`:
 

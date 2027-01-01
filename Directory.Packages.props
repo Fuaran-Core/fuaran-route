@@ -1,10 +1,14 @@
 <Project>
   <PropertyGroup>
+    <FuaranIdentityVersion>0.1.0</FuaranIdentityVersion>
     <FuaranTransportVersion>0.2.1</FuaranTransportVersion>
   </PropertyGroup>
   <ItemGroup>
     <!-- Fuaran.Route depends on FSharp.Core alone; run.ps1 holds the packed nuspec to it. -->
     <PackageVersion Include="FSharp.Core" Version="$(FSharpCoreVersion)" />
+    <!-- Fuaran.Route.Identity alone. -->
+    <PackageVersion Include="Fuaran.Identity" Version="$(FuaranIdentityVersion)" />
+    <PackageVersion Include="Fuaran.Identity.AspNetCore" Version="$(FuaranIdentityVersion)" />
     <!-- Fuaran.Route.Testing alone. -->
     <PackageVersion Include="Fuaran.Transport" Version="$(FuaranTransportVersion)" />
     <!-- TEST-ONLY. -->

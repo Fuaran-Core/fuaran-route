@@ -13,6 +13,11 @@
       "frameworkReferences": ["Microsoft.AspNetCore.App"]
     },
     {
+      "id": "Fuaran.Route.Identity",
+      "dependencies": ["FSharp.Core", "Fuaran.Identity", "Fuaran.Identity.AspNetCore", "Fuaran.Route", "Fuaran.Route.AspNetCore"],
+      "frameworkReferences": ["Microsoft.AspNetCore.App"]
+    },
+    {
       "id": "Fuaran.Route.Testing",
       "dependencies": ["FSharp.Core", "Fuaran.Route", "Fuaran.Transport"],
       "frameworkReferences": []

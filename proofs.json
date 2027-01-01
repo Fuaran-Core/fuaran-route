@@ -949,9 +949,87 @@
       }
     },
     {
+      "id": "route-identity-identify",
+      "level": "tested",
+      "statement": "On Kestrel, a request with a signed-in session is served as the principal the application makes of its subject. One with a visitor's session, or with none, is anonymous. One whose session is revoked, expired, idle, not known or cannot be read is refused by a row that needs somebody, and is anonymous on a public row. Where the store raises, the request fails and the application is told what it raised. Of two cookies of the name the last counts. An `Authorization` line is not read. A session that the store gives after its request was answered is not given to the next request on the connection, and clears no cookie of it.",
+      "boundary": "A store in memory and the identity library at the version the tests run on. Over HTTP/2 a good session alone was tried, sent in parts. That a request is still asking when the next one comes was tried over HTTP/1.1, where the server uses a connection's request again.",
+      "evidence": {
+        "family": "Sessions.Identify",
+        "cases": [
+          "a signed-in request is served as the principal the application makes of its subject",
+          "no session and a visitor's session are anonymous",
+          "a session that has ended, is not known or cannot be read is refused, and anonymous on a public row",
+          "a store that raises makes the request a failure, and the application is told what it raised",
+          "of two cookies of the session's name the last counts, in one line or in two",
+          "over HTTP/2 a session is read from a cookie line that is sent in parts",
+          "an Authorization line is not read",
+          "a session that is read too late is not given to the next request on the connection"
+        ],
+        "host": "tests/Fuaran.Route.Identity.Tests/IdentifyTests.fs"
+      }
+    },
+    {
+      "id": "route-identity-cookie",
+      "level": "tested",
+      "statement": "The cookie of a session that is not good is cleared, with the attributes it was set with, in the response of a public row, in a refusal, in a failure and at the start of a stream, and no cache may keep that response. Nothing is cleared for a good session, a visitor's, none, or one whose store raised. A response that sets or clears that cookie itself is left as it is, and so are the lines of other cookies.",
+      "boundary": "What was sent is compared, and not what a browser makes of it. Over HTTP/2 a public row and a refusal were tried.",
+      "evidence": {
+        "family": "Sessions.Cookie",
+        "cases": [
+          "the cookie of a session that is not good is cleared on a public row, on a refusal, on a failure and on a stream",
+          "over HTTP/2 the cookie is cleared too",
+          "nothing is cleared for a good session, a visitor's or none, and a cache may keep the response",
+          "nothing is cleared where the store raised",
+          "a response that sets or clears the cookie itself is left as it is",
+          "a cookie of another name does not pass for the session's"
+        ],
+        "host": "tests/Fuaran.Route.Identity.Tests/CookieTests.fs"
+      }
+    },
+    {
+      "id": "route-identity-streams",
+      "level": "tested",
+      "statement": "A sign-out, a revocation, a sign-in that replaces a session, and its expiry at a sweep each close the open streams of that session and no others, and a piece that is pushed afterwards reaches nobody. A session that ended after its caller was identified opens no stream. Where the look-up raises, the request fails and nothing stays registered. Streams of nobody, of a visitor and of a session that is not good are under no key. The package sweeps by itself, one sweep at a time, until the application stops; one that raises is told and the next one runs; and a session with an open stream is counted as used.",
+      "boundary": "One process, and a clock that the test moves. What another process ended was not tried. Over HTTP/2 a sign-out was tried.",
+      "evidence": {
+        "family": "Sessions.Streams",
+        "cases": [
+          "a sign-out closes every stream of its session, and no other's",
+          "over HTTP/2 a sign-out closes its session's stream, and the connection stays",
+          "a revocation by its identifier, and the sign-in that replaces a session, close its streams",
+          "a stream whose session ended after its caller was identified is not opened",
+          "a look-up that raises makes the request a failure, and leaves no stream registered",
+          "a stream that has ended is off the register",
+          "a stream of nobody, of a visitor's session or of a session that is not good is under no key",
+          "the sweep that the package runs closes the streams of a session that has expired, and no other's",
+          "a sweep counts a session with an open stream as used",
+          "a sweep that fails is told, and the next one closes what has expired",
+          "one sweep runs at a time, and none once the application has stopped"
+        ],
+        "host": "tests/Fuaran.Route.Identity.Tests/StreamTests.fs"
+      }
+    },
+    {
+      "id": "route-identity-start",
+      "level": "tested",
+      "statement": "An application does not start where its sessions are registered twice or not at all, or where the identity library refuses the options. Options with no store, and a wait between two sweeps that no timer can wait, are refused where they are given. The identity options' own rules by path neither refuse nor admit a request. Outside a request of its application, identify and the key raise.",
+      "boundary": "That the wait between two sweeps is below the idle limit is not checked, since the identity options do not say the unit of their clock.",
+      "evidence": {
+        "family": "Sessions.Start",
+        "cases": [
+          "the path rules of the identity options have no effect, and the row's requirement decides",
+          "an application whose sessions are registered twice, or not at all, does not start",
+          "options that the identity library refuses stop the start",
+          "options with no store, and a wait that no timer can wait, are refused",
+          "outside a request of its application, the stages raise"
+        ],
+        "host": "tests/Fuaran.Route.Identity.Tests/StartTests.fs"
+      }
+    },
+    {
       "id": "ladder-holds-to-the-tree",
       "level": "tested",
-      "statement": "This file is checked against the repository: every proved row names declarations of a model on the roster, every lemma of a checked model is named by a proved row, every tested row's cases exist, those of the adapter's tests and of the loopback's as they are written in their source, every assumed row states its assumption, class and closure, and every named file exists. A mutation for each rule is refused.",
+      "statement": "This file is checked against the repository: every proved row names declarations of a model on the roster, every lemma of a checked model is named by a proved row, every tested row's cases exist, those of the adapter's tests, of the loopback's and of the sessions' as they are written in their source, every assumed row states its assumption, class and closure, and every named file exists. A mutation for each rule is refused.",
       "boundary": "The structure is checked, not the prose: whether a statement says what its theorem says is for a reader.",
       "evidence": {
         "family": "Proofs.Ladder",
@@ -963,6 +1041,7 @@
           "a case the family does not hold is refused",
           "a case the adapter's family does not hold is refused",
           "a case the loopback's family does not hold is refused",
+          "a case the sessions' family does not hold is refused",
           "a family this tree does not hold is refused",
           "a model off the roster is refused",
           "an assumption with no class is refused",
@@ -1047,6 +1126,17 @@
       "closes": "permanent",
       "evidence": {
         "assumption": "each row is served by the handler bound to it or by a `RouteHandler`, and by nothing else; and a verifier's answer is right"
+      }
+    },
+    {
+      "id": "identity-library-decides-sessions",
+      "level": "assumed",
+      "statement": "`Fuaran.Identity` and `Fuaran.Identity.AspNetCore` decide rightly whether a session is good and whose it is, sign in only whom they are told to, and close the register's entries of a session that they end. The store answers what was last put in it, and is the one that every process of the application uses. An identifier of a session is known only to the browser it was given to and to the application.",
+      "boundary": "The tests run the two libraries as they are published and try each way a session ends once. They do not repeat those libraries' own tests, and a store over a database was not tried.",
+      "class": "host-premise",
+      "closes": "permanent",
+      "evidence": {
+        "assumption": "the identity library's answer about a session is right, and its store keeps what it is given"
       }
     },
     {

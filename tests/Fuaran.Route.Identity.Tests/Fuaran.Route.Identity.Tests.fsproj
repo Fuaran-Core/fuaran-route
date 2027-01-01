@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- An application on Kestrel and its clients, as the other test projects have them, and what those files open. -->
+    <Compile Include="../../src/Fuaran.Route.Testing/ManualTime.fs" Link="Shared/ManualTime.fs" />
+    <Compile Include="../Fuaran.Route.Tests/Observed.fs" Link="Shared/Observed.fs" />
+    <Compile Include="../Fuaran.Route.Tests/ReplayActs.fs" Link="Shared/ReplayActs.fs" />
+    <Compile Include="../Fuaran.Route.Tests/Served.fs" Link="Shared/Served.fs" />
+    <Compile Include="../Fuaran.Route.Tests/Corpus.fs" Link="Shared/Corpus.fs" />
+    <Compile Include="../Fuaran.Route.Tests/CaseNames.fs" Link="Shared/CaseNames.fs" />
+    <Compile Include="../Fuaran.Route.AspNetCore.Tests/Wire.fs" Link="Shared/Wire.fs" />
+    <Compile Include="../Fuaran.Route.AspNetCore.Tests/Http2Wire.fs" Link="Shared/Http2Wire.fs" />
+    <Compile Include="../Fuaran.Route.AspNetCore.Tests/OverSocket.fs" Link="Shared/OverSocket.fs" />
+    <Compile Include="../Fuaran.Route.AspNetCore.Tests/Hosting.fs" Link="Shared/Hosting.fs" />
+    <Compile Include="Site.fs" />
+    <Compile Include="IdentifyTests.fs" />
+    <Compile Include="CookieTests.fs" />
+    <Compile Include="StreamTests.fs" />
+    <Compile Include="StartTests.fs" />
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../src/Fuaran.Route/Fuaran.Route.fsproj" />
+    <ProjectReference Include="../../src/Fuaran.Route.AspNetCore/Fuaran.Route.AspNetCore.fsproj" />
+    <ProjectReference Include="../../src/Fuaran.Route.Identity/Fuaran.Route.Identity.fsproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="FSharp.Core" />
+    <PackageReference Include="Expecto" />
+  </ItemGroup>
+</Project>

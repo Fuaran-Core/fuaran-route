@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Fuaran.Route/Fuaran.Route.fsproj" />
     <Project Path="src/Fuaran.Route.AspNetCore/Fuaran.Route.AspNetCore.fsproj" />
+    <Project Path="src/Fuaran.Route.Identity/Fuaran.Route.Identity.fsproj" />
     <Project Path="src/Fuaran.Route.Testing/Fuaran.Route.Testing.fsproj" />
   </Folder>
   <Folder Name="/proofs/">
@@ -10,6 +11,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Fuaran.Route.Tests/Fuaran.Route.Tests.fsproj" />
     <Project Path="tests/Fuaran.Route.AspNetCore.Tests/Fuaran.Route.AspNetCore.Tests.fsproj" />
+    <Project Path="tests/Fuaran.Route.Identity.Tests/Fuaran.Route.Identity.Tests.fsproj" />
     <Project Path="tests/Fuaran.Route.Testing.Tests/Fuaran.Route.Testing.Tests.fsproj" />
   </Folder>
 </Solution>

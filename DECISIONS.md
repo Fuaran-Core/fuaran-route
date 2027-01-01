@@ -484,3 +484,68 @@ loopback need the same answer. Left out, it would be the one rule of the three t
 
 **A line with an empty content is written.** HTTP allows one, and a handler that gives one means it. The framework's function
 that adds a line leaves it out where it is the first of its name, so the adapter sets the lines itself.
+
+## D21: Sessions are read in a package of their own, by one call that leaves nothing to forget
+
+An application whose callers sign in with `Fuaran.Identity` had to write the identify stage, the clearing of a cookie, the
+register of streams and the sweep itself. Each has a mistake that no type refuses and no first test shows. They are now
+`Fuaran.Route.Identity`. Only an application that takes it takes the identity packages.
+
+**It depends on both identity packages.** The sessions, their store and the decision are in `Fuaran.Identity`. The lock under
+which a session is found, decided and kept, and the register that a sign-out closes, are in `Fuaran.Identity.AspNetCore`. A
+second lock beside the first would let a request bring back a session that was being signed out.
+
+**One function registers the identity library, and answers the three things the table needs.** The choice was between that and
+functions that read what an application had registered by itself. The library does not let its options be read back, so the
+clock, the cookie's name and the store would have been said twice, and could differ. Said once, they cannot. What clears the
+cookie and what sweeps are added by the same call, in front of the pipeline and beside it, so that an application has no order
+to get right. What is left to get wrong is refused at the start: the sessions registered twice, options the identity library
+refuses, no store. An application can still give the register and leave out the key. Then no stream of a session is closed,
+and the type of `Sessions` says that the three belong together.
+
+**Identify is never given the request.** The identity library keeps its answer in the context it is asked with, and Kestrel
+gives the context of a request that is over to the next one on the connection. A store that answers late would then have written
+one caller's session into another's request. Each question has a context of its own, made of the `Cookie` lines. What was found
+goes to the key and to the response by a value that the request's own flow of execution carries, one for each request and held
+by nothing else.
+
+**The principal is made from the subject alone.** With the identifier of the session beside it, a handler could revoke that
+session, or list an account's others. It is also the session's credential, and would then be in every principal, which is what
+applications log and compare. A handler that signs out needs the `Cookie` lines, which it has.
+
+**What a request presents.**
+
+- *A visitor's session is anonymous, and not a principal.* Nobody signed in to it. Its cookie stays.
+- *An `Authorization` line with no session is anonymous.* It may be a proxy's, or that of a scheme the application reads
+  itself. Refusing it would close every row that is not public to an application behind a password at its proxy.
+- *Where two cookies have the session's name, the last counts.* The identity library reads it so, and a sign-out ends the
+  session it reads. A rule here that refused two would part the two. A page on a sibling domain can set such a second cookie,
+  and that is for the cookie's name to prevent: the browser takes one that begins with `__Host-` from that host alone.
+- *A store that raises is a failure.* The session may be good, so nothing is cleared.
+
+**The cookie is cleared as the response starts**, so that a refusal and a failure clear it as a page does. A response that sets
+that cookie itself is left alone, since a sign-in with an old cookie would otherwise be undone by its own answer. A response
+that clears it may not be cached: a public page with a clearing in it, given to others by a cache, would sign them out. That
+replaces what the handler said in `Cache-Control`, and a refusal to keep one page costs less.
+
+**A clearing can take a newer cookie with it**, where a tab sends the old one while another signs in. A browser has no clearing
+that depends on the content. Not clearing at all would send the dead cookie with every request for as long as the browser
+keeps it. The user signs in again, which is the smaller harm.
+
+**A stream is registered first and looked up second.** A session that ends before the registration is then found ended, and one
+that ends after it is closed by what ended it. The identity library's own look-up also counts the session as used.
+
+**A visitor's stream has no key.** Under the visitor's session it would be closed when the visitor signs in. But it was opened
+as nobody's, sends what anyone may see, and would have to be opened again at once. A page that shows more once somebody has
+signed in opens its stream again itself.
+
+**The package runs the sweep.** The identity library has one and nobody calls it, and without it a session that expires keeps
+its streams. How long it waits is the host's to say, and it has no default: it is how late an expiry, or a sign-out in another
+process, closes a stream. A sweep that fails is told to a function of its own. The host's `Failed` is in the value that is
+mounted, which this call comes before, and most give the same function to both.
+
+**Signing in and out stay the application's.** The identity library does them on a context, which a handler does not have, so
+each application writes the few lines that `README.md` shows.
+
+**What this costs.** The principal's function takes one argument, and a second would break it. The package moves with every
+breaking release of the two identity packages, and their options are in its surface.
