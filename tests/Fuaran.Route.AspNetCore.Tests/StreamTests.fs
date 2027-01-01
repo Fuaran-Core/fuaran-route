@@ -407,11 +407,30 @@ let tests =
                         memory.Close "ann"
                         return answer
                     })
+                    answering "/identified-late" answer
                     answering "/again" answer
                 ]
 
-            use running =
-                watched ended isGone (optionsWith (byUser memory)) (hostOf (Handed())) table
+            let host = hostOf (Handed())
+
+            let host = {
+                host with
+                    Stages = {
+                        host.Stages with
+                            Identify =
+                                fun head -> async {
+                                    let! identity = host.Stages.Identify head
+
+                                    // The caller is found, and signs out before the stage answers.
+                                    if head.Target = "/identified-late" then
+                                        memory.Close "ann"
+
+                                    return identity
+                                }
+                    }
+            }
+
+            use running = watched ended isGone (optionsWith (byUser memory)) host table
 
             /// What came, once the adapter is done with the request: a function it runs has then run.
             let ask (user: string) (target: string) =
@@ -419,7 +438,9 @@ let tests =
                 next "end" ended
                 came
 
-            Expect.isNone (ask "ann" "/late") "nothing is written, not even a status, and the connection is ended"
+            for target in [ "/late"; "/identified-late" ] do
+                Expect.isNone (ask "ann" target) "nothing is written, not even a status, and the connection is ended"
+
             Expect.equal pushes.Count 0 "the function that pushes did not run"
             Expect.equal memory.Count 0 "it is not on the register"
             Expect.equal (ask "bob" "/late" |> Option.map _.Body) (Some "secret") "another key is not closed by it"
