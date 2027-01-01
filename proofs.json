@@ -704,6 +704,20 @@
       }
     },
     {
+      "id": "route-response-rules",
+      "level": "tested",
+      "statement": "Of the lines of a response, `Content-Length`, `Transfer-Encoding` and `Connection` are the server's, in any case, and the others that are tried are not. For every method a row can have and two others, with every status from 200 to 599, it is said whether the response has a body, and which length a server says where the handler gave bytes, gave none or pushes.",
+      "boundary": "The functions alone, against the table in the test. That the adapter and the loopback do as they say is tested of each (`route-adapter-response`, `route-loopback-as-kestrel`). That the rules are HTTP's is a reading of it, with its reasons in DECISIONS.md.",
+      "evidence": {
+        "family": "Serve",
+        "cases": [
+          "the lines that are the server's are three, in any case, and no other is",
+          "whether a response has a body, and the length a server says, for every method and status"
+        ],
+        "host": "tests/Fuaran.Route.Tests/ServeTests.fs"
+      }
+    },
+    {
       "id": "route-binding",
       "level": "tested",
       "statement": "Only `ServedSurface.bind` makes a surface that can be served, and the one function that takes a server's request takes such a surface. It is made only where each row has one handler, each handler a row, and each inbound row and no other a verifier. In drawn valid surfaces no two rows have equal kinds, so a kind names one row, and the order of the bindings changes nothing.",
@@ -764,8 +778,8 @@
     {
       "id": "route-adapter-response",
       "level": "tested",
-      "statement": "The adapter writes the response it is answered: a whole body with its length, every header line but those that frame the message, and no body for `HEAD`, 204, 205 or 304. A header line the server refuses makes the response a failure. Nothing added after the mount runs.",
-      "boundary": "Read from the socket over HTTP/1.1.",
+      "statement": "The adapter writes the response it is answered: a whole body with its length, every header line but those that frame the message, one with no content too, and no body for `HEAD`, 204, 205 or 304. A response to `HEAD` reaches the client with each of these statuses, whether its handler gave bytes, gave none or pushes. A header line the server refuses makes the response a failure. Nothing added after the mount runs.",
+      "boundary": "Read from the socket over HTTP/1.1. The responses to `HEAD` with each status and the lines with no content are read over HTTP/2 too, as the base library's client has them.",
       "evidence": {
         "family": "Adapter.Response",
         "cases": [
@@ -774,6 +788,8 @@
           "how a response is framed is not the handler's to say",
           "a response to HEAD has no body, and one that is pushed is not run",
           "a status that has no body is written without the one its handler gave",
+          "a response to HEAD is answered whatever its status and its body",
+          "a header line with no content is written, wherever it stands among those of its name",
           "a header line the server refuses makes the request a failure, and what stood in front stays",
           "nothing after the mount runs, and a request no row answers is given the library's refusal"
         ],
@@ -896,7 +912,7 @@
       "id": "route-loopback-as-kestrel",
       "level": "tested",
       "statement": "The servings of the corpus are answered alike through the loopback and over a socket of Kestrel, but for the three that HTTP/1.1 cannot say, which are named. So are responses with and without a body, under `GET`, `HEAD` and a method no row takes, a body that is cut off, a content with spaces at its ends as the base library's client reads it, and a header line the server does not write. Of a request, the table is handed the same content where there are spaces and tabs at the ends of one, inside it or nothing else in it, and the target that the base library's client sends of an address with a fragment.",
-      "boundary": "The corpus and the responses the tests name, over HTTP/1.1, on the version of Kestrel the tests run on. The `Date`, `Server` and `Transfer-Encoding` lines are left out of the comparison, and so is the order between names. Two responses to `HEAD` that never reach a client of Kestrel are named, and so is a header line with an empty content, which the adapter does not write. A `Host` line with a blank inside it is refused by the server and here by the table, and is named. The contents of a request are compared on an ordinary name, `Host`, `Authorization`, `Cookie` and `Content-Length`. Over HTTP/2 the base library's client keeps the spaces at the ends of a content.",
+      "boundary": "The corpus and the responses the tests name, over HTTP/1.1, on the version of Kestrel the tests run on. The `Date`, `Server` and `Transfer-Encoding` lines are left out of the comparison, and so is the order between names. A `Host` line with a blank inside it is refused by the server and here by the table, and is named. The contents of a request are compared on an ordinary name, `Host`, `Authorization`, `Cookie` and `Content-Length`. Over HTTP/2 the base library's client keeps the spaces at the ends of a content.",
       "evidence": {
         "family": "Loopback.Kestrel",
         "cases": [

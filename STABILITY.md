@@ -15,8 +15,8 @@ of a replay record.
   types.
 - **A change to which requests are refused, to the order of the stages, or to what a refusal tells is breaking**, for
   the same reason.
-- **A change to what the body limit or the time limit covers, to the response to a refusal, or to which bindings are at
-  fault is breaking.**
+- **A change to what the body limit or the time limit covers, to the response to a refusal, to what a server makes of a
+  response, or to which bindings are at fault is breaking.**
 - **A change to a digest, to when a replay record ends, or to what an act on one is answered is breaking.** A store
   holds records an earlier version made: under another form of digest, a retry of a call would be refused as another
   call.
@@ -55,6 +55,9 @@ A draft: neither tagged nor published. The first version.
 - Serving: `Serve.request`, over a `ServeHost`, a `ServedSurface` and a `ServerRequest`, answers a `Response` with a
   `ResponseBody`. `Response.ofTold` is the response to a refusal. A `ServeRecord` has a `ServeVerdict` and a
   `ServeOutcome`.
+- What a server makes of a `Response`: `Response.isServersOwn: HeaderField -> bool`, whether a header line is the server's to
+  write; `Response.hasBody: method: string -> status: int -> bool`; and
+  `Response.contentLength: method: string -> response: Response -> int option`, the length it says.
 - The binding of handlers: `RowBinding.create` and `RowBinding.inbound` take a `HandlerForm`, a `RowHandler` and, for an
   inbound row, a `BodyVerifier`; `ServedSurface.bind` answers a `ServedSurface` or every `BindingFault`. A handler reads a
   `RequestBody`, each read a `BodyRead`.

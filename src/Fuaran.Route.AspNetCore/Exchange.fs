@@ -158,50 +158,35 @@ type internal PushedStream(lifetime: IHttpRequestLifetimeFeature) =
 
 module internal Outgoing =
 
-    /// The lines that say how a message is framed or what becomes of its connection. They are the server's to write.
-    let private isServers (header: HeaderField) =
-        [ "Content-Length"; "Transfer-Encoding"; "Connection" ]
-        |> List.exists (fun name -> String.Equals(name, header.Field, StringComparison.OrdinalIgnoreCase))
-
-    /// Set the status and the header lines, and answer what takes them back. It raises where the server refuses a line.
-    let start (response: HttpResponse) (answer: Response) : unit -> unit =
-        let lines = answer.Headers |> List.filter (isServers >> not)
+    /// Set the status, the length and the header lines of the answer to a request with this method, and answer what takes
+    /// them back. It raises where the server refuses a line.
+    let start (response: HttpResponse) (method: string) (answer: Response) : unit -> unit =
+        let lines = answer.Headers |> List.filter (Response.isServersOwn >> not)
         let status = response.StatusCode
+        let length = response.ContentLength
 
         let before = [ for line in lines -> KeyValuePair(line.Field, response.Headers.[line.Field]) ]
 
         let undo () =
             response.StatusCode <- status
+            response.ContentLength <- length
 
             for KeyValue(name, contents) in before do
                 response.Headers.[name] <- contents
 
         try
             response.StatusCode <- answer.Status
+            response.ContentLength <- Response.contentLength method answer |> Option.map int64 |> Option.toNullable
 
             for line in lines do
-                response.Headers.Append(line.Field, StringValues line.Content)
+                // The framework's own `Append` leaves out a first line that has no content.
+                response.Headers.[line.Field] <-
+                    StringValues.Concat(response.Headers.[line.Field], StringValues line.Content)
 
             undo
         with _ ->
             undo ()
             reraise ()
-
-    /// Whether a response to this method, with this status, has a body.
-    let hasBody (method: string) (status: int) =
-        method <> "HEAD" && status <> 204 && status <> 205 && status <> 304
-
-    /// Write a body that is all there, once and with its length. A response to `HEAD` says the length and writes nothing.
-    let whole (response: HttpResponse) (method: string) (bytes: ReadOnlyMemory<byte>) : Task = task {
-        if hasBody method response.StatusCode then
-            response.ContentLength <- int64 bytes.Length
-
-            if not bytes.IsEmpty then
-                let! _ = response.BodyWriter.WriteAsync bytes
-                ()
-        elif method = "HEAD" && not bytes.IsEmpty then
-            response.ContentLength <- int64 bytes.Length
-    }
 
     /// Write the status and the headers, and then what the function pushes, each piece flushed before its push answers.
     /// Where a push answers false, the connection has been ended. Where the status and the headers cannot be sent, because

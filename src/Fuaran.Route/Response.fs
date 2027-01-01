@@ -56,6 +56,31 @@ module Response =
         | Told.Failed -> refusal 500 []
         | Told.TimedOut -> refusal 503 []
 
+    /// Whether a header line is the server's to write: `Content-Length` and `Transfer-Encoding`, which say how the
+    /// message is framed, and `Connection`, which says what becomes of its connection. A name is the same in any case. A
+    /// server drops such a line of a response, and writes its own.
+    let isServersOwn (header: HeaderField) : bool =
+        [ "Content-Length"; "Transfer-Encoding"; "Connection" ]
+        |> List.exists (fun name -> String.Equals(name, header.Field, StringComparison.OrdinalIgnoreCase))
+
+    /// Whether the response to a request with this method has a body, where it has this status, from 200 to 599. None has
+    /// one to `HEAD`, nor with 204, 205 or 304: a server then writes no byte of what the response holds, and does not run
+    /// what would push it. The method is compared with regard to case, as HTTP compares it.
+    let hasBody (method: string) (status: int) : bool =
+        method <> "HEAD" && status <> 204 && status <> 205 && status <> 304
+
+    /// The length a server says in `Content-Length` where it answers a request with this method, or none where it says
+    /// none. It is that of a body that is all there. Of the responses with no body, one with 205 says 0, and one to `HEAD`
+    /// says the length of the bytes it holds and does not send, if there are any and its status is not 204, which has no
+    /// length.
+    let contentLength (method: string) (response: Response) : int option =
+        match response.Status, response.Body with
+        | 204, _ -> None
+        | 205, _ -> Some 0
+        | status, ResponseBody.Whole bytes when hasBody method status || (method = "HEAD" && not bytes.IsEmpty) ->
+            Some bytes.Length
+        | _ -> None
+
     /// A character of a header's name.
     let private isNameChar (c: char) =
         Char.IsAsciiLetterOrDigit c || "!#$%&'*+-.^_`|~".Contains c

@@ -292,7 +292,8 @@ reply given again is the one its run completed with. That a store's begin is ato
 
 Which row answers a request, whether it may be served, the serving of it on Kestrel, and whether a call sent again runs.
 There is no replay store that outlives a process here yet. On another server an application builds the `ServerRequest`
-itself, gives the target as it was received, and writes the `Response`.
+itself, gives the target as it was received, and writes the `Response`: `Response.isServersOwn`, `Response.hasBody` and
+`Response.contentLength` say which lines it drops, whether there is a body, and which length it says.
 
 - [`spec/SPECIFICATION.md`](spec/SPECIFICATION.md): the rules, for a host in any language; `corpus/` holds its vectors.
 - [`DECISIONS.md`](DECISIONS.md): why the rules are these.

@@ -1026,6 +1026,72 @@ let private responseTests =
                 | Told.MethodNotAllowed _, other -> failtestf "%A" other
                 | _, headers -> Expect.isEmpty headers (sprintf "%A" told))
 
+        testCase "the lines that are the server's are three, in any case, and no other is" (fun () ->
+            let isServersOwn name =
+                Response.isServersOwn { Field = name; Content = "x" }
+
+            for name in [ "Content-Length"; "Transfer-Encoding"; "Connection" ] do
+                for written in [ name; name.ToLowerInvariant(); name.ToUpperInvariant() ] do
+                    Expect.isTrue (isServersOwn written) written
+
+                for other in [ "X-" + name; name + "s"; name.Substring 1; name.Replace('n', 'm') ] do
+                    Expect.isFalse (isServersOwn other) other
+
+            for name in [ "Content-Type"; "Content-Encoding"; "Set-Cookie"; "Date"; "Server"; ""; null ] do
+                Expect.isFalse (isServersOwn name) $"%A{name}"
+
+            Expect.isTrue (Response.isServersOwn { Field = "Connection"; Content = "" }) "whatever it holds")
+
+        testCase "whether a response has a body, and the length a server says, for every method and status" (fun () ->
+            let methods = [
+                for case in FSharpType.GetUnionCases typeof<Method> ->
+                    FSharpValue.MakeUnion(case, [||]) :?> Method |> Method.write
+            ]
+
+            let bytes = ResponseBody.Whole(bytesOf "whole")
+            let none = ResponseBody.Whole ReadOnlyMemory.Empty
+            let pushed = ResponseBody.Pushed(fun _ -> failwith "it was run")
+
+            // Whether there is a body; and the length where the handler gave bytes, gave none, and pushes.
+            let usual = true, (Some 5, Some 0, None)
+            let usualToHead = false, (Some 5, None, None)
+
+            let expected =
+                function
+                | "HEAD", 204 -> false, (None, None, None)
+                | "HEAD", 205 -> false, (Some 0, Some 0, Some 0)
+                | "HEAD", _ -> usualToHead
+                | _, 204 -> false, (None, None, None)
+                | _, 205 -> false, (Some 0, Some 0, Some 0)
+                | _, 304 -> false, (None, None, None)
+                | _ -> usual
+
+            let mutable compared = 0
+
+            // HTTP compares a method with regard to case, so `head` is another one.
+            for method in methods @ [ "head"; "TRACE" ] do
+                for status in 200..599 do
+                    let length body =
+                        Response.contentLength method {
+                            Status = status
+                            Headers = [
+                                {
+                                    Field = "Content-Length"
+                                    Content = "1"
+                                }
+                            ]
+                            Body = body
+                        }
+
+                    Expect.equal
+                        (Response.hasBody method status, (length bytes, length none, length pushed))
+                        (expected (method, status))
+                        $"{method} {status}"
+
+                    compared <- compared + 1
+
+            Expect.equal compared (9 * 400) "the seven methods of a row and two others, with every status")
+
         testCase "a row of a development build refuses in serving as if nothing were there" (fun () ->
             let missing = Response.ofTold Told.NotFound
 

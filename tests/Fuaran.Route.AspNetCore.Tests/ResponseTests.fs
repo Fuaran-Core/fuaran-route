@@ -6,6 +6,7 @@ module Fuaran.Route.AspNetCore.Tests.ResponseTests
 
 open System
 open System.IO.Compression
+open System.Net.Http
 open System.Text
 open Expecto
 open Fuaran.Route
@@ -41,6 +42,36 @@ let private ask (running: Application) (method: string) (target: string) (header
 
     connection.ReadTo method
     |> Option.defaultWith (fun () -> failtestf "%s was not answered" target)
+
+/// Send a request over HTTP/2, and read its whole answer as it was received.
+let private askOverHttp2 (running: Application) (method: string) (target: string) : Came =
+    use client = new HttpClient(Timeout = TimeSpan.FromMinutes 2.)
+
+    use message =
+        new HttpRequestMessage(HttpMethod method, $"http://127.0.0.1:{running.Port}{target}")
+
+    message.Version <- Net.HttpVersion.Version20
+    message.VersionPolicy <- HttpVersionPolicy.RequestVersionExact
+    message.Headers.Host <- "app.example"
+    use came = client.SendAsync(message).GetAwaiter().GetResult()
+
+    {
+        Status = int came.StatusCode
+        Headers = [
+            for lines in [ came.Headers.NonValidated; came.Content.Headers.NonValidated ] do
+                for KeyValue(name, contents) in lines do
+                    for content in contents do
+                        { Field = name; Content = content }
+        ]
+        Body = came.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+        IsWhole = true
+    }
+
+/// Each protocol, and what asks over it.
+let private protocols = [
+    HttpProtocols.Http1, (fun running method target -> ask running method target [])
+    HttpProtocols.Http2, askOverHttp2
+]
 
 /// The lines of a response that say how it is framed.
 let private framing (came: Came) =
@@ -161,6 +192,77 @@ let tests =
 
             Expect.isEmpty pushed "and none is run")
 
+        testCase "a response to HEAD is answered whatever its status and its body" (fun () ->
+            let pushed = ResizeArray()
+
+            // The length of each: that of the bytes the handler gave, where the status may have any. A 205 says that
+            // it has none, under `GET` too.
+            let answers = [
+                "/200", 200, Served.answerOf 200 "whole", [ "5" ]
+                "/404", 404, Served.answerOf 404 "whole", [ "5" ]
+                "/204", 204, Served.answerOf 204 "whole", []
+                "/205", 205, Served.answerOf 205 "whole", [ "0" ]
+                "/304", 304, Served.answerOf 304 "whole", [ "5" ]
+                "/204-none", 204, Served.answerOf 204 "", []
+                "/205-none", 205, Served.answerOf 205 "", [ "0" ]
+                "/304-none", 304, Served.answerOf 304 "", []
+                "/204-pushed", 204, pushing 204 [ "one" ] pushed, []
+                "/205-pushed", 205, pushing 205 [ "one" ] pushed, [ "0" ]
+                "/304-pushed", 304, pushing 304 [ "one" ] pushed, []
+            ]
+
+            let table =
+                tableOf [
+                    for path, _, response, _ in answers -> answering path (response |> withHeaders [ "X-Kept", "1" ])
+                ]
+
+            for protocol, ask in protocols do
+                let handed = Handed()
+
+                use running =
+                    startWith protocol ignore (Adapter.mount (options ()) (hostOf handed) table)
+
+                for path, status, _, length in answers do
+                    let came: Came = ask running "HEAD" path
+                    Expect.equal (came.Status, came.Body) (status, "") $"{protocol} {path}"
+                    Expect.equal (framing came) (length, []) $"{protocol} {path}: its length"
+                    Expect.equal (contentsOf "X-Kept" came.Headers) [ "1" ] $"{protocol} {path}: its line"
+
+                Expect.equal (contentsOf "Content-Length" (ask running "GET" "/205").Headers) [ "0" ] "as under GET"
+                Expect.equal handed.Failures.Count 0 $"{protocol}: nothing failed"
+
+            Expect.isEmpty pushed "and no function is run")
+
+        testCase "a header line with no content is written, wherever it stands among those of its name" (fun () ->
+            let contents = [
+                "X-Alone", [ "" ]
+                "X-First", [ ""; "a" ]
+                "X-Between", [ "a"; ""; "b" ]
+                "X-Last", [ "a"; "" ]
+                "X-Twice", [ ""; "" ]
+                "ETag", [ "" ]
+            ]
+
+            let response =
+                Served.answerOf 200 "whole"
+                |> withHeaders [
+                    for name, contents in contents do
+                        for content in contents -> name, content
+                ]
+
+            for protocol, ask in protocols do
+                use running =
+                    startWith
+                        protocol
+                        ignore
+                        (Adapter.mount (options ()) (hostOf (Handed())) (tableOf [ answering "/a" response ]))
+
+                let came: Came = ask running "GET" "/a"
+                Expect.equal (came.Status, came.Body) (200, "whole") $"{protocol}"
+
+                for name, contents in contents do
+                    Expect.equal (contentsOf name came.Headers) contents $"{protocol} {name}: each line, in order")
+
         testCase
             "a header line the server refuses makes the request a failure, and what stood in front stays"
             (fun () ->
@@ -168,12 +270,20 @@ let tests =
 
                 let response =
                     Served.answerOf 200 "body"
-                    |> withHeaders [ "X-Front", "handler"; "X-Good", "1"; "X-Bad", "caf\u00e9" ]
+                    |> withHeaders [
+                        "X-Front", "handler"
+                        "X-Front", ""
+                        "X-Front-Empty", "handler"
+                        "X-Good", "1"
+                        "X-Empty", ""
+                        "X-Bad", "caf\u00e9"
+                    ]
 
                 use running =
                     startWith HttpProtocols.Http1 ignore (fun app ->
                         app.Use(fun (context: HttpContext) (rest: RequestDelegate) ->
                             context.Response.Headers["X-Front"] <- "front"
+                            context.Response.Headers["X-Front-Empty"] <- ""
                             rest.Invoke context)
                         |> ignore
 
@@ -182,7 +292,10 @@ let tests =
                 let came = ask running "GET" "/a" []
                 Expect.equal (came.Status, came.Body, framing came) (500, "", ([ "0" ], [])) "the library's failure"
                 Expect.equal (contentsOf "X-Front" came.Headers) [ "front" ] "the line that was there before"
-                Expect.isEmpty (contentsOf "X-Good" came.Headers) "and none of the handler's"
+                Expect.equal (contentsOf "X-Front-Empty" came.Headers) [ "" ] "and the one with no content"
+
+                for name in [ "X-Good"; "X-Empty"; "X-Bad" ] do
+                    Expect.isEmpty (contentsOf name came.Headers) $"{name}: none of the handler's"
 
                 Expect.isTrue
                     (next "failure" handed.Failures :? InvalidOperationException)

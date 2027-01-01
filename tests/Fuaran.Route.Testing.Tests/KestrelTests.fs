@@ -75,14 +75,6 @@ let private inProcess (transport: IHttpTransport) (method: string) (target: stri
     }
     |> Served.within
 
-/// The responses to `HEAD` that never reach a client of Kestrel: the adapter says the length of the bytes that the handler
-/// gave, and the server lets a response with one of these statuses have none. The loopback answers the status alone.
-let private unansweredByKestrel = [ "/whole-204", 204; "/whole-205", 205 ]
-
-/// The header line that never reaches a client of Kestrel: the adapter leaves out an empty content, unless a line of the
-/// same name was written before it. The loopback gives the line.
-let private unwrittenByKestrel = "/ends", ("X-Empty", "")
-
 let tests =
     testList "Loopback.Kestrel" [
         testCase "every serving of the corpus is answered alike by Kestrel and by the loopback, or is named" (fun () ->
@@ -174,7 +166,7 @@ let tests =
                 "/ends",
                 Served.answerOf 200 "whole"
                 |> withLines [
-                    unwrittenByKestrel |> snd
+                    "X-Empty", ""
                     "X-Ends", "  a  "
                     "X-Ends", ""
                     "X-Ends", "\ta b "
@@ -204,28 +196,8 @@ let tests =
                 for method in [ "GET"; "HEAD"; "DELETE" ] do
                     let kestrel = runsOf (fun () -> overKestrel running method path)
                     let loopback = runsOf (fun () -> inProcess transport method path)
-
-                    match List.tryFind (fst >> (=) path) unansweredByKestrel with
-                    | Some(_, status) when method = "HEAD" ->
-                        Expect.equal kestrel (None, 0) $"{method} {path} is not answered over the socket"
-                        Expect.equal loopback (Some(seen status [] "" true), 0) $"{method} {path}"
-                    | _ when path = fst unwrittenByKestrel && method <> "DELETE" ->
-                        let answer, _ = kestrel
-                        let lines = (Option.get answer).Lines
-                        let unwritten = snd unwrittenByKestrel
-                        Expect.isFalse (List.contains unwritten lines) $"{method} {path}: the line is not written"
-
-                        Expect.equal
-                            (fst loopback)
-                            (Some {
-                                answer.Value with
-                                    Lines = unwritten :: lines |> List.sortBy fst
-                            })
-                            $"{method} {path}: and is all that differs"
-                    | _ ->
-                        Expect.isSome (fst kestrel) $"{method} {path} is answered over the socket"
-                        Expect.equal loopback kestrel $"{method} {path}"
-
+                    Expect.isSome (fst kestrel) $"{method} {path} is answered over the socket"
+                    Expect.equal loopback kestrel $"{method} {path}"
                     compared <- compared + 1
 
             Expect.equal compared 45 "each path under each method"

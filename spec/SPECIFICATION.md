@@ -596,6 +596,16 @@ pieces.
 - `HEAD` is a method like the others here, and its handler answers as for any. Its response is written without its body,
   and so a body that is pushed is not run. That is the server's part.
 
+**What a server makes of a response** is the same for every server, and the library answers each of these as a function:
+
+- **The lines that are the server's.** `Content-Length`, `Transfer-Encoding` and `Connection` are the server's to write, and
+  such a line of a response is dropped. Their names are compared without regard to ASCII case.
+- **Whether there is a body.** A response to `HEAD`, or with the status 204, 205 or 304, has none. The method is compared with
+  regard to case.
+- **The length that is said.** A body of bytes has its length said, zero too. One that is pushed has none. Of the responses
+  with no body, one with the status 205 says zero, and one to `HEAD` says the length of the bytes its handler gave, if there
+  are any and the status is not 204. No other says a length.
+
 A **refusal** is answered with the status of section 10 and no body. `methodNotAllowed` has an `Allow` line, which lists
 the methods told, separated by a comma and a space. No other refusal has a header line. So a 401 has no
 `WWW-Authenticate` line: which scheme a client is asked for is not known here.
@@ -726,14 +736,12 @@ application is told of no failure.
 
 ### 13.4 The response
 
-- Bytes are written once, with their length. Where the body is pushed, the status and the headers are written first, and
+- Bytes are written once. Where the body is pushed, the status and the headers are written first, and
   each piece is **flushed before its push answers**. So a client that does not read holds the function that pushes. How
   long it may do so is the server's: its least rate of reading, 240 bytes a second where nothing sets another. A piece of
   no bytes writes nothing, and answers as any other whether the client is there.
-- Header lines are written as they were given. `Content-Length`, `Transfer-Encoding` and `Connection` are the server's to
-  say, and such a line of a handler is **dropped**.
-- A response to `HEAD`, or with the status 204, 205 or 304, has no body, and a function that pushes is not run. A response
-  to `HEAD` says the length of the bytes its handler gave, if there are any.
+- Which lines are dropped, whether there is a body and which length is said are the rules of section 12.3. Every other header
+  line is written as it was given, one with an empty content too.
 - A header line that the server refuses, as one with a character outside ASCII, makes the response a 500 with none of the
   handler's lines. The application is told as of a failure. The note (section 12.7) had been made, and says *answered*.
 - Where a function that pushes **raises**, the connection is ended, or in HTTP/2 the stream, without the end of the body, so
@@ -870,12 +878,10 @@ what the client is answered from the response.
 
 ### 15.2 The response
 
-- Header lines are given as the handler wrote them, without `Content-Length`, `Transfer-Encoding` and `Connection`. A body of
-  bytes has its length in a `Content-Length` line, which is added last. So has one that is left out of a response to `HEAD`,
-  if it is not empty.
+- Which lines are dropped, whether there is a body and which length is said are the rules of section 12.3. Every other header
+  line is given as the handler wrote it, and a length is a `Content-Length` line, which is added last.
 - **The spaces and tabs at the ends of a content are taken off**, and none inside it. Kestrel writes them, and a client of
   HTTP/1.1 takes them for no part of the content.
-- A response to `HEAD`, or with the status 204, 205 or 304, has no body, and a function that pushes is not run.
 - A header line with a character that is neither a tab nor from U+0020 to U+007E makes the response a 500 with none of the
   handler's lines, as Kestrel does (section 13.4). The application is told as of a failure.
 - A function that pushes is run once the response has been begun. **One piece waits for the reader, and the next push is held
@@ -897,10 +903,6 @@ what the client is answered from the response.
 - It adds no `Date`, `Server` or `Transfer-Encoding` line.
 - It has no register of pushed responses, so none is closed by a key.
 - It has no least rate of reading. A reader that stops and does not leave holds the function that pushes for ever.
-- A response to `HEAD` for which the handler gave bytes with the status 204 or 205 is answered here, with no length. Over
-  the adapter the connection ends with no response.
-- A header line for which the handler gave an empty content is given here, as section 13.4 has it. The adapter leaves it out,
-  unless a line of the same name was written before it.
 - It answers as over HTTP/1.1. Over HTTP/2 the base library's client keeps the spaces at the ends of a content.
 
 ### 15.4 The clock

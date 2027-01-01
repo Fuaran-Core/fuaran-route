@@ -106,21 +106,21 @@ module Adapter =
             let mutable undo = ignore
 
             try
-                undo <- Outgoing.start response answer
+                undo <- Outgoing.start response method answer
 
-                match answer.Body with
-                | ResponseBody.Whole bytes -> do! Outgoing.whole response method bytes
-                | ResponseBody.Pushed body when Outgoing.hasBody method answer.Status -> do! openStream body
-                | ResponseBody.Pushed _ -> ()
+                if Response.hasBody method answer.Status then
+                    match answer.Body with
+                    | ResponseBody.Pushed body -> do! openStream body
+                    | ResponseBody.Whole bytes when bytes.IsEmpty -> ()
+                    | ResponseBody.Whole bytes ->
+                        let! _ = response.BodyWriter.WriteAsync bytes
+                        ()
             with
             | _ when lifetime.RequestAborted.IsCancellationRequested -> ()
             | why when not response.HasStarted ->
                 fails why
                 undo ()
-                response.ContentLength <- Nullable()
-                let failed = Response.ofTold Told.Failed
-                Outgoing.start response failed |> ignore
-                do! Outgoing.whole response method ReadOnlyMemory.Empty
+                Outgoing.start response method (Response.ofTold Told.Failed) |> ignore
         }
 
     let private serve

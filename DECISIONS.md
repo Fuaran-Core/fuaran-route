@@ -426,9 +426,9 @@ that sends one to the wrong row finds out.
 **A body's pieces share their bytes.** A server reads into the same bytes again. A handler that keeps a piece without copying
 it, or takes the first piece for the whole, would pass here and fail outside if every body came as one array.
 
-**What a server does to a response is done here where a client can tell**, by the rules of the adapter: the lines it drops, the
-length it says, the responses with no body, and a header line it does not write. That last one is a rule of Kestrel's, and
-without it a name with an accent in a header passes every test and is a 500 in production. The tests hold each to
+**What a server does to a response is done here where a client can tell**: the lines it drops, the length it says and the
+responses with no body, by the library's own rules (D20), and a header line it does not write. That last one is a rule of
+Kestrel's, and without it a name with an accent in a header passes every test and is a 500 in production. The tests hold each to
 Kestrel over a socket, in both directions, so a new version that differs is seen.
 
 **One piece waits for the reader.** A push to a socket answers before the client has read it, so none waiting would be
@@ -454,3 +454,27 @@ longer the call's: it is left by abandoning it or by cancelling a read.
 
 **What a client of HTTP/1.1 reads is what is given**, so the spaces at the ends of a content are taken off. Over HTTP/2 the base
 library's client keeps them, and the specification of HTTP/2 allows no such content, so a handler has no use for them.
+
+## D20: What every server makes of a response is said once, in the library
+
+Which header lines are the server's, whether there is a body, and which length is said stood in the adapter and again in the
+loopback. The two differed: to a `HEAD` answered with 204 or 205 and bytes, the adapter said the length of the bytes, which
+Kestrel lets no such response have, and the client got no response. Each rule is now one function beside `Response`, which
+both call: `isServersOwn`, `hasBody` and `contentLength`. They are public, since an application on another server needs
+the same three and would write them a third time.
+
+**They are HTTP's rules and no server's.** So they are in the library, which still knows no server. What Kestrel alone refuses,
+a character outside ASCII in a header line, stays with the adapter, and with the loopback that imitates it.
+
+**The length belongs with the other two.** It follows from the method, the status and the body, and the adapter and the
+loopback need the same answer. Left out, it would be the one rule of the three that could still differ.
+
+- *A 205 says zero, to `HEAD` too.* A 205 never has a body, and Kestrel says zero to a `GET` by itself. `HEAD` asks
+  for what `GET` would have said, so there is one rule for every method.
+- *A response to `HEAD` with no bytes says no length.* Its handler may have left the bytes out because it was asked with `HEAD`.
+  Zero would then be wrong, and saying nothing is allowed.
+- *A 304 says a length to `HEAD` alone.* It may say one to a `GET` too, but the length would be that of what was not sent, and
+  a handler that answers 304 seldom has that.
+
+**A line with an empty content is written.** HTTP allows one, and a handler that gives one means it. The framework's function that
+adds a line leaves it out where it is the first of its name, so the adapter sets the lines itself.

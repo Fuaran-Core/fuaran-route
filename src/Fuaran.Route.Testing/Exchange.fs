@@ -135,11 +135,6 @@ module internal Incoming =
 /// The response, as it reaches the client.
 module internal Outgoing =
 
-    /// The lines that say how a message is framed or what becomes of its connection, which a server writes itself.
-    let private isServers (header: HeaderField) =
-        [ "Content-Length"; "Transfer-Encoding"; "Connection" ]
-        |> List.exists (fun name -> Headers.sameName name header.Field)
-
     /// Whether a server writes a header line with this content.
     let private isWritten (header: HeaderField) =
         header.Content |> String.forall (fun c -> c = '\t' || (c >= ' ' && c <= '~'))
@@ -234,31 +229,16 @@ module internal Outgoing =
         (method: string)
         (response: Response)
         : HttpByteStream =
-        let lines = response.Headers |> List.filter (isServers >> not)
+        let lines = response.Headers |> List.filter (Response.isServersOwn >> not)
 
         match lines |> List.tryFind (isWritten >> not) with
         | Some refused ->
             tell host (InvalidOperationException $"a server does not write what the header line {refused.Field} holds")
             begin' host method (Response.ofTold Told.Failed)
         | None ->
-            let isHead = method = "HEAD"
-
-            let hasBody =
-                not isHead
-                && response.Status <> 204
-                && response.Status <> 205
-                && response.Status <> 304
-
-            let length =
-                match response.Status, response.Body with
-                | 204, _ -> None
-                | 205, _ -> if isHead then None else Some 0
-                | _, ResponseBody.Whole bytes when hasBody || (isHead && not bytes.IsEmpty) -> Some bytes.Length
-                | _ -> None
-
             let push =
                 match response.Body with
-                | _ when not hasBody -> fun _ -> async.Return()
+                | _ when not (Response.hasBody method response.Status) -> fun _ -> async.Return()
                 | ResponseBody.Whole bytes -> fun send -> send bytes |> Async.Ignore
                 | ResponseBody.Pushed push -> push
 
@@ -269,7 +249,7 @@ module internal Outgoing =
                     for line in lines do
                         line.Field, Line.bare line.Content
 
-                    for length in Option.toList length do
+                    for length in Option.toList (Response.contentLength method response) do
                         "Content-Length", string length
                 ]
                 push
