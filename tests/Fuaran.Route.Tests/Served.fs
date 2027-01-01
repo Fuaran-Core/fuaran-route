@@ -20,9 +20,18 @@ type ManualTime = Fuaran.Route.Testing.ManualTime
 /// Something that never comes, and does not look at a cancellation.
 let never<'value> : Async<'value> = async { return! TaskCompletionSource<'value>().Task |> Async.AwaitTask }
 
-/// Run to an answer. The time is there to fail a run that would never end, and decides nothing.
-let within (work: Async<'value>) : 'value =
-    Async.RunSynchronously(work, timeout = 120000)
+/// Run to an answer, or fail the test where none has come after so many milliseconds. It is waited for outside the
+/// computation, since one that waits for something that never comes does not end when it is cancelled.
+let endsWithin (milliseconds: int) (work: Async<'value>) : 'value =
+    let running = Async.StartAsTask work
+
+    if Task.WaitAny([| running :> Task |], milliseconds) < 0 then
+        failtest "it did not end"
+
+    running.GetAwaiter().GetResult()
+
+/// Run to an answer. The time only fails a run that would never end, and decides nothing.
+let within (work: Async<'value>) : 'value = endsWithin 120000 work
 
 let bytesOf (text: string) : ReadOnlyMemory<byte> =
     ReadOnlyMemory(Encoding.UTF8.GetBytes text)

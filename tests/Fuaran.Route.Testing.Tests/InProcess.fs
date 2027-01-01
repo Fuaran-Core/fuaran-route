@@ -14,22 +14,12 @@ open Fuaran.Route.Tests
 open Fuaran.Route.AspNetCore.Tests.Hosting
 open Fuaran.Transport
 
-/// Run to an answer, or fail the test. The time only fails a run that would never end. It is waited for outside the
-/// computation, since one that waits for something that never comes does not end when it is cancelled.
-let within (work: Async<'value>) : 'value =
-    let running = Async.StartAsTask work
-
-    if Task.WaitAny([| running :> Task |], 120000) < 0 then
-        failtest "it did not end"
-
-    running.GetAwaiter().GetResult()
-
 let sameName (name: string) (header: HeaderField) = Headers.sameName name header.Field
 
 /// Every byte of a request's body, or none where it has no piece.
 let private wholeBody (request: ServerRequest) : byte[] option =
     let rec next (read: byte[] list) =
-        match within (request.ReadPiece()) with
+        match Served.within (request.ReadPiece()) with
         | Some piece -> next (piece.ToArray() :: read)
         | None -> read
 
@@ -155,13 +145,13 @@ let members: (string * (IHttpTransport -> string -> Async<unit>)) list = [
 
 /// What a computation raised.
 let raised (what: string) (work: Async<'value>) : exn =
-    match within (Async.Catch work) with
+    match Served.within (Async.Catch work) with
     | Choice2Of2 why -> why
     | Choice1Of2 value -> failtestf "%s: it answered %A" what value
 
 /// Wait for a task to be cancelled. One that ends otherwise fails the test.
 let isCancelled (what: string) (work: Task<'value>) : unit =
-    within (
+    Served.within (
         work.ContinueWith((fun (ended: Task<'value>) -> ended.Status), TaskScheduler.Default)
         |> Async.AwaitTask
     )

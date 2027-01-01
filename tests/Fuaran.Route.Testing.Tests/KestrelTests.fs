@@ -73,7 +73,7 @@ let private inProcess (transport: IHttpTransport) (method: string) (target: stri
         let! body, isWhole = next ""
         return Some(seen stream.StatusCode stream.Headers body isWhole)
     }
-    |> within
+    |> Served.within
 
 /// The responses to `HEAD` that never reach a client of Kestrel: the adapter says the length of the bytes that the handler
 /// gave, and the server lets a response with one of these statuses have none. The loopback answers the status alone.
@@ -252,11 +252,12 @@ let tests =
                 new Net.Http.HttpRequestMessage(Net.Http.HttpMethod.Get, $"http://127.0.0.1:{running.Port}/a")
 
             message.Headers.Host <- "app.example"
-            use answer = client.SendAsync message |> Async.AwaitTask |> within
+            use answer = client.SendAsync message |> Async.AwaitTask |> Served.within
             let read = List.ofSeq answer.Headers.NonValidated.["X-S"]
             Expect.equal read [ "a"; "a b"; "a"; ""; "\"  a  \"" ] "what a client reads of what Kestrel wrote"
 
-            let given = (transportOver (Handed()) [ spaced ]).SendBytes(getBytes "/a") |> within
+            let given =
+                (transportOver (Handed()) [ spaced ]).SendBytes(getBytes "/a") |> Served.within
 
             Expect.equal
                 [
@@ -332,7 +333,7 @@ let tests =
                     let answer =
                         HttpByteRequest.post "/a" (linesWith name content) (utf8 "abc")
                         |> transport.SendBytes
-                        |> within
+                        |> Served.within
 
                     answer.StatusCode, handedOver name (ofLoopback ())
 
@@ -404,7 +405,7 @@ let tests =
                     address + "#part", "/"
                     address + "?q=1#part", "/?q=1"
                 ] do
-                let sent: string = client.GetStringAsync url |> Async.AwaitTask |> within
+                let sent: string = client.GetStringAsync url |> Async.AwaitTask |> Served.within
                 Expect.equal sent target $"{url}, on the wire"
                 Expect.equal (RequestTests.given (getBytes url)).Head.Target sent $"{url}, through the loopback")
 
@@ -428,11 +429,12 @@ let tests =
                 Expect.equal (connection.ReadHead() |> Option.map fst) (Some 200) "Kestrel has begun it"
 
                 let stream =
-                    (transportOver (Handed()) [ failing ]).StreamBytes(getBytes "/a") |> within
+                    (transportOver (Handed()) [ failing ]).StreamBytes(getBytes "/a")
+                    |> Served.within
 
                 Expect.equal stream.StatusCode 200 "and so has the loopback"
                 Expect.equal (connection.ReadChunk()) (Some "one") "a piece over the socket"
-                Expect.equal (within (stream.Next())) (Some(utf8 "one")) "and through the loopback"
+                Expect.equal (Served.within (stream.Next())) (Some(utf8 "one")) "and through the loopback"
                 isRead.Set()
                 Expect.equal (connection.ReadChunk()) None "the socket has no end of the body"
                 Expect.isTrue (raised "the loopback" (stream.Next()) :? IO.IOException) "and the loopback has none")

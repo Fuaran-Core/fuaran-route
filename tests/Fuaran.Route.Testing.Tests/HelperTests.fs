@@ -86,7 +86,7 @@ let tests =
 
                 let answer =
                     transport.Send(HttpRequest.get "/a" [ for line in lines -> "authorization", line ])
-                    |> within
+                    |> Served.within
 
                 answer.StatusCode, answer.Body
 
@@ -112,7 +112,7 @@ let tests =
                     ]
                     UnannouncedBody = false
                 }
-                |> within
+                |> Served.within
 
             Expect.equal (identified [ "Bearer bob" ]) (Identity.Identified "bob") "a caller in the table"
             Expect.equal (identified []) Identity.Anonymous "nothing was presented"
@@ -148,12 +148,12 @@ let tests =
                     .Send(HttpRequest.get "/a" [ "Authorization", "Bearer ann" ])
                 |> Async.StartAsTask
 
-            within (isRunning.Wait())
+            Served.within (isRunning.Wait())
             Expect.equal time.Waiting 1 "the row's time is waited for"
             time.Advance(TimeSpan.FromMilliseconds 4999.)
             Expect.equal time.Waiting 1 "it is not over yet"
             time.Advance(TimeSpan.FromMilliseconds 1.)
-            let answer = within (Async.AwaitTask calling)
+            let answer = Served.within (Async.AwaitTask calling)
             Expect.equal answer.StatusCode 503 "it is over")
 
         testCase "a replay record ends when the test moves the clock past its time" (fun () ->
@@ -178,12 +178,12 @@ let tests =
             }
 
             let begin' () =
-                store.Begin id call (time.GetUtcNow()) |> within
+                store.Begin id call (time.GetUtcNow()) |> Served.within
 
             match begin' () with
             | ReplayOutcome.Run attempt ->
                 store.Complete id attempt "made" (TimeSpan.FromHours 1.) (time.GetUtcNow())
-                |> within
+                |> Served.within
                 |> ignore
             | other -> failtestf "%A" other
 
@@ -219,7 +219,7 @@ let tests =
             let delay = Task.Delay(second, time)
             Expect.isFalse delay.IsCompleted "a delay of the system goes by it"
             time.Advance second
-            within (Async.AwaitTask delay))
+            Served.within (Async.AwaitTask delay))
 
         testCase "a wait is refused as the system's timers refuse it, and a disposed timer is not set" (fun () ->
             let time = ManualTime()
@@ -268,7 +268,9 @@ let tests =
 
             /// Read the clock from another thread, which a timer that ran inside the clock's lock would not let end.
             let note (name: string) () =
-                let now = Task.Run(fun () -> time.GetUtcNow() - start) |> Async.AwaitTask |> within
+                let now =
+                    Task.Run(fun () -> time.GetUtcNow() - start) |> Async.AwaitTask |> Served.within
+
                 ran.Add(name, now.TotalSeconds)
 
             use changed = after 9. (note "created first, set last")
