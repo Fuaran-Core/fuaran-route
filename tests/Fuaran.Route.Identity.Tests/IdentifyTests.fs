@@ -140,7 +140,13 @@ let tests =
 
             let ann, ben = site.SignIn "ann", site.SignIn "ben"
 
-            for late in [ ann; "no-such-session" ] do
+            for late, nextOne, target, name in
+                [
+                    ann, ben, "/private", "ben"
+                    ann, site.Visit(), "/public", "nobody"
+                    "no-such-session", ben, "/private", "ben"
+                    "no-such-session", site.Visit(), "/public", "nobody"
+                ] do
                 use asked = new SemaphoreSlim(0)
 
                 let released =
@@ -166,9 +172,9 @@ let tests =
                         do! found.WaitAsync() |> Async.AwaitTask
                     }
 
-                connection.Send(request "GET" "/private" [ cookie ben ])
+                connection.Send(request "GET" target [ cookie nextOne ])
                 let came = connection.Read().Value
-                Expect.equal (came.Status, came.Body) (200, "ben") "the next caller is served as themselves"
+                Expect.equal (came.Status, came.Body) (200, name) "the next caller is served as themselves"
                 Expect.isEmpty (setCookies came) "and keeps their cookie"
                 Expect.isTrue (found.Wait 120000) "the second identify has ended"
                 site.InFront <- fun _ -> async.Return())
