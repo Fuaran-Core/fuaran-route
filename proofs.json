@@ -778,8 +778,8 @@
     {
       "id": "route-adapter-response",
       "level": "tested",
-      "statement": "The adapter writes the response it is answered: a whole body with its length, every header line but those that frame the message, one with no content too, and no body for `HEAD`, 204, 205 or 304. A response to `HEAD` reaches the client with each of these statuses, whether its handler gave bytes, gave none or pushes. A header line the server refuses makes the response a failure. Nothing added after the mount runs.",
-      "boundary": "Read from the socket over HTTP/1.1. The responses to `HEAD` with each status and the lines with no content are read over HTTP/2 too, as the base library's client has them.",
+      "statement": "The adapter writes the response it is answered: a whole body with its length, every header line but those that frame the message, one with no content too, and no body for `HEAD`, 204, 205 or 304. A response to `HEAD` reaches the client with each of these statuses, whether its handler gave bytes, gave none or pushes. A length that something in front had set is not kept. A header line the server refuses makes the response a failure. Nothing added after the mount runs.",
+      "boundary": "Read from the socket over HTTP/1.1. The responses to `HEAD` with each status, those after a length was set in front and the lines with no content are read over HTTP/2 too, as the base library's client has them.",
       "evidence": {
         "family": "Adapter.Response",
         "cases": [
@@ -789,6 +789,7 @@
           "a response to HEAD has no body, and one that is pushed is not run",
           "a status that has no body is written without the one its handler gave",
           "a response to HEAD is answered whatever its status and its body",
+          "a length that something in front had set is not kept",
           "a header line with no content is written, wherever it stands among those of its name",
           "a header line the server refuses makes the request a failure, and what stood in front stays",
           "nothing after the mount runs, and a request no row answers is given the library's refusal"

@@ -66,6 +66,9 @@ module Response =
     /// Whether the response to a request with this method has a body, where it has this status, from 200 to 599. None has
     /// one to `HEAD`, nor with 204, 205 or 304: a server then writes no byte of what the response holds, and does not run
     /// what would push it. The method is compared with regard to case, as HTTP compares it.
+    ///
+    /// It does not know `CONNECT`, which no row takes: HTTP gives a response to it from 200 to 299 no body, and this says
+    /// that it has one.
     let hasBody (method: string) (status: int) : bool =
         method <> "HEAD" && status <> 204 && status <> 205 && status <> 304
 
@@ -73,6 +76,8 @@ module Response =
     /// none. It is that of a body that is all there. Of the responses with no body, one with 205 says 0, and one to `HEAD`
     /// says the length of the bytes it holds and does not send, if there are any and its status is not 204, which has no
     /// length.
+    ///
+    /// It does not know `CONNECT` either: HTTP gives a response to it from 200 to 299 no length, and this can say one.
     let contentLength (method: string) (response: Response) : int option =
         match response.Status, response.Body with
         | 204, _ -> None

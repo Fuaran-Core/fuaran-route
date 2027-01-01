@@ -606,6 +606,8 @@ pieces.
   with no body, one with the status 205 says zero, and one to `HEAD` says the length of the bytes its handler gave, if there
   are any and the status is not 204. No other says a length.
 
+These rules leave out `CONNECT`, which no row takes: HTTP gives a response to it from 200 to 299 no body and no length.
+
 A **refusal** is answered with the status of section 10 and no body. `methodNotAllowed` has an `Allow` line, which lists
 the methods told, separated by a comma and a space. No other refusal has a header line. So a 401 has no
 `WWW-Authenticate` line: which scheme a client is asked for is not known here.
@@ -742,6 +744,8 @@ application is told of no failure.
   no bytes writes nothing, and answers as any other whether the client is there.
 - Which lines are dropped, whether there is a body and which length is said are the rules of section 12.3. Every other header
   line is written as it was given, one with an empty content too.
+- **A length that was set before the table's response is not kept**, as by what stands in front. Where the rules say none, none
+  is said.
 - A header line that the server refuses, as one with a character outside ASCII, makes the response a 500 with none of the
   handler's lines. The application is told as of a failure. The note (section 12.7) had been made, and says *answered*.
 - Where a function that pushes **raises**, the connection is ended, or in HTTP/2 the stream, without the end of the body, so

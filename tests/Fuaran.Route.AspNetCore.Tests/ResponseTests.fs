@@ -233,6 +233,49 @@ let tests =
 
             Expect.isEmpty pushed "and no function is run")
 
+        testCase "a length that something in front had set is not kept" (fun () ->
+            let table =
+                tableOf [
+                    answering "/pushed" (pushing 200 [ "one"; "two" ] (ResizeArray()))
+                    answering "/204" (Served.answerOf 204 "")
+                    answering "/whole" (Served.answerOf 200 "whole")
+                ]
+
+            for protocol, ask in protocols do
+                let handed = Handed()
+
+                use running =
+                    startWith protocol ignore (fun app ->
+                        app.Use(fun (context: HttpContext) (rest: RequestDelegate) ->
+                            context.Response.ContentLength <- 3L
+                            rest.Invoke context)
+                        |> ignore
+
+                        Adapter.mount (options ()) (hostOf handed) table app)
+
+                for method, path, status, body, length in
+                    [
+                        "GET", "/pushed", 200, "onetwo", []
+                        "HEAD", "/pushed", 200, "", []
+                        "GET", "/204", 204, "", []
+                        "HEAD", "/204", 204, "", []
+                        "GET", "/whole", 200, "whole", [ "5" ]
+                        "HEAD", "/whole", 200, "", [ "5" ]
+                    ] do
+                    let came: Came = ask running method path
+
+                    Expect.equal
+                        (came.Status, came.Body, came.IsWhole)
+                        (status, body, true)
+                        $"{protocol} {method} {path}"
+
+                    Expect.equal
+                        (contentsOf "Content-Length" came.Headers)
+                        length
+                        $"{protocol} {method} {path}: its length"
+
+                Expect.equal handed.Failures.Count 0 $"{protocol}: nothing failed")
+
         testCase "a header line with no content is written, wherever it stands among those of its name" (fun () ->
             let contents = [
                 "X-Alone", [ "" ]
