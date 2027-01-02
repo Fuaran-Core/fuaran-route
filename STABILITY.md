@@ -31,12 +31,12 @@ of a replay record.
 - **A fix** that brings the code to what the specification already says moves the patch version.
 
 A version that has not been tagged is a draft slot: additive work joins it without moving the number. Before the first
-version is published there is no reader of any contract, so a breaking change joins that draft too. `Reason` and `Told`
-gained members in this way.
+version was published there was no reader of any contract, so a breaking change joined that draft too: `Reason` and
+`Told` gained members in this way. From `0.1.0` on there are readers, and a breaking change moves the minor version.
 
 ## 0.1.0
 
-A draft: neither tagged nor published. The first version.
+Released on 2027-01-01: tagged `v0.1.0` and published on nuget.org. The first version.
 
 - The pattern language: `Capture`, `Segment`, `Pattern`, its text form (`Pattern.read`, `Pattern.write`) and its
   defects (`Pattern.defects`).
